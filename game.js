@@ -1,7 +1,7 @@
-import { Clock, Run, LEVEL_GOALS } from './run.mjs';
+import { Clock, Run, LEVEL_GOALS } from './run.mjs?v=56';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs';
-import { logo } from './sprites.mjs';
+import { View } from './view.mjs?v=56';
+import { logo } from './sprites.mjs?v=56';
 import { Wallet, telegramUserId } from './wallet.mjs';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
@@ -11,6 +11,7 @@ const canvas = $('world'),
 const tg = window.Telegram?.WebApp;
 const wallet = new Wallet(telegramUserId(tg));
 const clock = new Clock();
+const hearts = [...$('hearts').children];
 const names = ['Утро', 'День', 'Восход', 'Закат', 'Ночь', 'Полночь', 'Рассвет', 'Буря'];
 let run = null,
   active = false,
@@ -194,8 +195,17 @@ function hud() {
   );
   setText('score', `${run.score} / ${run.goal}`);
   $('progress').style.transform = `scaleX(${run.progress})`;
+  $('power').parentElement.style.visibility = run.damage?.type === 'pit' ? 'hidden' : '';
   $('power').style.transform = `scaleX(${run.charge})`;
-  [...$('hearts').children].forEach((el, i) => (el.style.opacity = i < run.lives ? 1 : 0.2));
+  hearts.forEach((el, i) => {
+    const spent = String(run.heartSpent(i));
+    if (el.style.getPropertyValue('--spent') !== spent) el.style.setProperty('--spent', spent);
+  });
+  if (run.damage) {
+    setText('instruction', run.damage.type === 'pit' ? (run.damage.fall < 1 ? 'Падение!' : 'Удар!') : 'В огне!');
+    setText('cooldown', '−1 жизнь');
+    return;
+  }
   if (run.showcase) {
     setText('instruction', 'Коснись экрана для выхода');
     setText('cooldown', 'Автопоказ · без списаний и призов');
@@ -205,7 +215,7 @@ function hud() {
   setText('cooldown', wait ? `Двойной прыжок через ${wait} с` : 'Двойной прыжок готов');
 }
 function press(id) {
-  if (!active || held !== null) return;
+  if (!active || run.damage || held !== null) return;
   if (run.showcase) return openMenu();
   held = id;
   run.press(performance.now());
@@ -367,8 +377,12 @@ function frame(now) {
       const event = run.step();
       view.burst(event);
       if (event === 'hit') {
-        tone(160, 45, 0.22);
+        held = null;
+        if (run.damage.type === 'pit') tone(520, 80, 0.6);
+        else tone(160, 45, 0.22);
         if (tg?.isVersionAtLeast?.('6.1')) tg.HapticFeedback?.impactOccurred('medium');
+      } else if (event === 'shatter') {
+        tone(115, 36, 0.22);
       }
       if (run.done) finish();
     });

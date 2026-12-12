@@ -46,23 +46,78 @@ test('no jump after a cancelled hold; second jump has 45s cooldown', () => {
   assert.equal(run.release(530), undefined);
 });
 
-test('each hit costs one life and the third ends the run', () => {
+function collide(run, type) {
+  run.obstacles.push({
+    type,
+    x: run.player.x,
+    y: CONFIG.GROUND_Y - 35,
+    width: type === 'pit' ? 70 : 35,
+    height: 35,
+    update() {},
+    isOffScreen() {
+      return false;
+    },
+  });
+  assert.equal(run.step(), 'hit');
+}
+
+test('each pit costs one life; the third game-over waits for both fall and shatter', () => {
   const run = new Run();
   run.spawnObstacle = () => {};
   for (let i = 0; i < 3; i++) {
-    run.obstacles.push({
-      type: 'pit',
-      x: run.player.x,
-      width: 70,
-      update() {},
-      isOffScreen() {
-        return false;
-      },
-    });
-    assert.equal(run.step(), 'hit');
+    collide(run, 'pit');
     assert.equal(run.lives, 2 - i);
     assert.equal(run.obstacles.length, 0);
+    const distance = run.distance;
+    const events = [];
+    for (let tick = 0; tick < 78; tick++) {
+      assert.equal(run.done, false);
+      assert.equal(run.damage.type, 'pit');
+      assert.equal(run.damage.fall, Math.min(1, tick / 36));
+      const event = run.step();
+      if (event) events.push([tick + 1, event]);
+    }
+    assert.deepEqual(events, [[36, 'shatter']]);
+    assert.equal(run.damage, null);
+    assert.equal(run.distance, distance);
+    assert.equal(run.done, i === 2);
   }
+});
+
+test('burn and the rightmost remaining heart share one 90-tick timer, including the last life', () => {
+  const run = new Run();
+  run.spawnObstacle = () => {};
+  for (let heart = 2; heart >= 0; heart--) {
+    run.press(0);
+    collide(run, 'fire');
+    for (let tick = 0; tick < 90; tick++) {
+      assert.equal(run.done, false);
+      assert.equal(run.lives, heart);
+      assert.equal(run.damage.type, 'fire');
+      assert.equal(run.damage.progress, tick / 90);
+      for (let i = 0; i < 3; i++) {
+        assert.equal(run.heartSpent(i), i === heart ? tick / 90 : Number(i > heart));
+      }
+      run.press(100);
+      assert.equal(run.release(200), undefined);
+      run.step();
+    }
+    assert.equal(run.damage, null);
+    assert.equal(run.heartSpent(heart), 1);
+    assert.equal(run.done, heart === 0);
+  }
+});
+
+test('a finish-line collision cannot skip the animation or grant a win on the final life', () => {
+  const run = new Run();
+  run.spawnObstacle = () => {};
+  run.lives = 1;
+  run.distance = 4999;
+  collide(run, 'fire');
+  assert.equal(run.score, 500);
+  assert.equal(run.done, false);
+  for (let i = 0; i < 90; i++) run.step();
+  assert.equal(run.lives, 0);
   assert.equal(run.done, true);
 });
 

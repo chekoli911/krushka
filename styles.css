@@ -262,9 +262,20 @@ h1::after {
 #hearts {
   gap: 1px;
 }
+#hearts span {
+  display: grid;
+}
 #hearts svg {
+  grid-area: 1 / 1;
   width: clamp(19px, 6cqw, 30px);
   height: clamp(19px, 6cqw, 30px);
+}
+#hearts svg:first-child {
+  opacity: 0.2;
+}
+#hearts svg:last-child {
+  /* The heart occupies columns 1..15 of the 16-unit viewBox. */
+  clip-path: inset(0 calc(6.25% + 87.5% * var(--spent, 0)) 0 0);
 }
 #route {
   flex: 1;

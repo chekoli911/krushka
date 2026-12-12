@@ -1,6 +1,16 @@
 import { CONFIG } from './model.mjs';
 import { Scenery, rect } from './scenery.mjs';
-import { knight, fire } from './sprites.mjs';
+import { knight, fire } from './sprites.mjs?v=56';
+
+function pit(c, x, width, floor, height, depth, time) {
+  rect(c, '#100a21', x, floor, width, height - floor);
+  for (let i = 0; i < width; i += 3) {
+    const y = floor + depth + Math.sin(time * 5 + i) * 2;
+    rect(c, '#782044', x + i, y, 3, 12);
+    rect(c, '#ff5129', x + i, y, 3, 5);
+    rect(c, '#ffca42', x + i, y, 3, 2);
+  }
+}
 
 export class View {
   constructor(canvas, safe, actions) {
@@ -45,8 +55,9 @@ export class View {
   }
   burst(event) {
     if (!this.hero || this.motion.matches || !event) return;
-    const color = { hit: '#ff5167', land: '#ffd392', jump: '#fff7c3', double: '#5ff9ff' }[event];
-    for (let i = 0; i < (event === 'hit' ? 20 : 10); i++) {
+    const color = { shatter: '#ffcf71', land: '#ffd392', jump: '#fff7c3', double: '#5ff9ff' }[event];
+    if (!color) return;
+    for (let i = 0; i < (event === 'shatter' ? 20 : 10); i++) {
       this.particles.push({
         x: this.hero.x,
         y: this.hero.y - 3,
@@ -66,7 +77,11 @@ export class View {
     const time = this.motion.matches ? 0 : this.time;
     const scroll = run ? run.distance * u : 0;
     c.save();
-    if (run?.hit > 0.27 && !this.motion.matches) c.translate(Math.round(Math.sin(time * 92) * 2), 0);
+    const damage = run?.damage;
+    const falling = damage?.type === 'pit';
+    const burning = damage?.type === 'fire';
+    const shake = falling ? damage.fall === 1 && damage.shatter < 0.18 : burning && damage.progress < 0.1;
+    if (shake && !this.motion.matches) c.translate(Math.round(Math.sin(time * 92) * 2), 0);
     scene.draw(c, time, scroll);
     if (!run) {
       const size = Math.min(w / 94, g / (this.wide ? 117 : 105));
@@ -75,37 +90,47 @@ export class View {
       knight(c, x, g, size, time);
       this.flowers(w, g, time);
     } else {
+      const depth = Math.min(66 * u, (h - g) * 0.65);
       for (const obstacle of run.obstacles) {
         const x = origin + obstacle.x * u,
           width = obstacle.width * u;
         if (obstacle.type === 'fire') fire(c, x, g, width, time);
-        else {
-          rect(c, '#100a21', x, g, width, h - g);
-          for (let i = 0; i < width; i += 3) {
-            const depth = 16 + Math.sin(time * 5 + i) * 2;
-            rect(c, '#782044', x + i, g + depth, 3, 12);
-            rect(c, '#ff5129', x + i, g + depth, 3, 5);
-            rect(c, '#ffca42', x + i, g + depth, 3, 2);
-          }
-        }
+        else pit(c, x, width, g, h, depth, time);
       }
       const p = run.player;
-      const x = origin + (p.x + p.width / 2) * u;
+      let x = origin + (p.x + p.width / 2) * u;
       // Preserve 1:1 near collisions. Compress only high arcs above the hazards.
       const altitude = (CONFIG.GROUND_Y - p.y) * u;
       const knee = Math.min(65 * u, this.space * 0.42),
         range = this.space - knee;
       const lift = altitude <= knee ? altitude : knee + range * (1 - Math.exp(-(altitude - knee) / range));
-      const y = g - lift;
+      let y = g - lift;
+      if (falling) {
+        const center = origin + damage.center * u;
+        const width = CONFIG.PIT_WIDTH * u;
+        pit(c, center - width / 2, width, g, h, depth, time);
+        // Cross the lip first, then accelerate down to the bottom of the pit.
+        x += (center - x) * (1 - (1 - damage.fall) ** 5);
+        y += depth * damage.fall ** 2;
+      } else if (burning) {
+        const recoil = Math.min(1, damage.progress * 4);
+        y += lift * recoil;
+        if (!this.motion.matches) {
+          x -= Math.sin(Math.PI * recoil) * 9 * u;
+          y -= Math.sin(Math.PI * recoil) * 14 * u;
+        }
+      }
       this.hero = { x, y };
-      if (!run.obstacles.some((o) => o.type === 'pit' && o.x < p.x + p.width && o.x + o.width > p.x))
+      if (!falling && run.lives && !run.obstacles.some((o) => o.type === 'pit' && o.x < p.x + p.width && o.x + o.width > p.x))
         rect(c, '#13142fa6', x - 17 * u, g, 34 * u, 2);
-      knight(c, x, y, 1.4 * u, time, {
-        running: p.onGround,
-        air: !p.onGround,
+      if (run.lives || damage) knight(c, x, y, 1.4 * u, time, {
+        running: !falling && (burning || p.onGround),
+        air: falling || (!burning && !p.onGround),
         charge: run.charge,
-        landing: run.land,
-        hit: run.hit,
+        landing: damage ? 0 : run.land,
+        tilt: falling && !this.motion.matches ? damage.fall * 0.72 : 0,
+        shatter: falling ? damage.shatter : 0,
+        burn: burning ? damage.progress : null,
       });
       for (const f of this.particles) {
         f.x += dt * f.dx;

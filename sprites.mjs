@@ -142,7 +142,7 @@ export function knight(
   y,
   size,
   time,
-  { running = false, air = false, charge = 0, landing = 0, hit = 0 } = {},
+  { running = false, air = false, charge = 0, landing = 0, tilt = 0, shatter = 0, burn = null } = {},
 ) {
   if (!sprite) {
     sprite = document.createElement('canvas');
@@ -185,9 +185,54 @@ export function knight(
   const width = Math.round(44 * size * (1 + squash * 0.35)),
     height = Math.round(44 * size * (1 - squash));
   target.save();
-  if (hit > 0 && Math.floor(hit * 16) % 2) target.globalAlpha = 0.55;
-  target.drawImage(sprite, Math.round(x - (width * 27) / 44), Math.round(y) - height, width, height);
+  target.translate(Math.round(x), Math.round(y - height / 2));
+  if (burn !== null) {
+    const glow = target.createRadialGradient(0, 0, 0, 0, 0, size * 38);
+    glow.addColorStop(0, '#fff069de');
+    glow.addColorStop(0.52, '#ff580890');
+    glow.addColorStop(1, '#ff300000');
+    rect(target, glow, -size * 38, -size * 38, size * 76, size * 76);
+    fire(target, -size * 24, size * 16, size * 46, time);
+  }
+  if (tilt) target.rotate(tilt);
+  if (shatter > 0) {
+    fragments(target, size, shatter);
+  } else {
+    target.drawImage(sprite, -Math.round((width * 27) / 44), -Math.floor(height / 2), width, height);
+  }
+  if (burn !== null) {
+    // Foreground tongues lick the boots, scarf and shoulders without covering the eyes.
+    const intensity = 1 - 0.4 * burn ** 4;
+    for (const [dx, dy, span] of [[-16, 6, 13], [9, 8, 11], [-9, 17, 16], [-1, 19, 13]]) {
+      const w = size * span * intensity;
+      fire(target, dx * size - w / 2, dy * size, w, time + dx);
+    }
+    for (let i = 0; i < 12; i++) {
+      const rise = (time * 1.8 + i * 0.31) % 1;
+      const drift = ((i * 13) % 36) - 18 - rise * 12;
+      rect(target, i % 2 ? '#ff9c18' : '#ffea74', drift * size, (-6 - rise * 49) * size, 2, 2);
+    }
+  }
   target.restore();
+}
+
+// Split the current pose, so the flying pieces keep the helmet, scarf and armour colours.
+function fragments(c, size, progress) {
+  c.globalAlpha *= 1 - progress ** 2;
+  const spread = 1 - (1 - progress) ** 3;
+  const side = Math.max(1, Math.round(4 * size * (1 - progress * 0.6)));
+  for (let row = 0; row < 44; row += 4) {
+    for (let col = 0; col < 44; col += 4) {
+      // Independent, deterministic velocities avoid both stripes and per-frame jitter.
+      const seed = (row * 11 + col + 1) * 12.9898;
+      const vx = Math.sin(seed) * 19;
+      const vy = Math.cos(seed * 4.371) * 16 - 17;
+      const dx = col - 27, dy = row - 22;
+      const x = dx + spread * (dx * 1.6 + vx);
+      const y = dy + spread * (dy * 0.8 + vy) + progress ** 2 * 68;
+      c.drawImage(sprite, col, row, 4, 4, Math.round(x * size), Math.round(y * size), side, side);
+    }
+  }
 }
 
 export function fire(c, x, y, w, time) {

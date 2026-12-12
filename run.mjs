@@ -3,6 +3,28 @@ import { CONFIG, Course, LEVELS, Player } from './model.mjs';
 export const STEP = 1000 / 60;
 export const LEVEL_GOALS = LEVELS.map((_, index) => 500 + index * 100);
 const DISTANCE_PER_POINT = 10;
+const FALL_TICKS = 36;
+const SHATTER_TICKS = 42;
+const BURN_TICKS = 90;
+
+// One simulation clock drives the sprite, heart mask and delayed game-over.
+class Damage {
+  constructor(obstacle) {
+    this.type = obstacle.type;
+    this.center = obstacle.x + obstacle.width / 2;
+    this.ticks = 0;
+    this.duration = this.type === 'pit' ? FALL_TICKS + SHATTER_TICKS : BURN_TICKS;
+  }
+  get progress() {
+    return this.ticks / this.duration;
+  }
+  get fall() {
+    return Math.min(1, this.ticks / FALL_TICKS);
+  }
+  get shatter() {
+    return Math.max(0, (this.ticks - FALL_TICKS) / SHATTER_TICKS);
+  }
+}
 
 export class Clock {
   advance(elapsed, tick) {
@@ -33,7 +55,7 @@ export class Run extends Course {
     this.obstacles = [];
     this.lastObstacleX = -1000;
     this.done = false;
-    this.hit = 0;
+    this.damage = null;
     this.land = 0;
   }
   get score() {
@@ -48,8 +70,13 @@ export class Run extends Course {
   get charge() {
     return this.player.jumpChargePower || this.player.doubleJumpChargePower;
   }
+  heartSpent(index) {
+    if (index < this.lives) return 0;
+    if (index === this.lives && this.damage) return this.damage.progress;
+    return 1;
+  }
   press(now) {
-    if (this.done) return;
+    if (this.done || this.damage) return;
     if (this.player.onGround) this.player.startJumpCharge();
     else if (now >= this.cooldown) this.player.startDoubleJumpCharge();
   }
@@ -59,6 +86,7 @@ export class Run extends Course {
     p.jumpChargePower = p.doubleJumpChargePower = 0;
   }
   release(now) {
+    if (this.done || this.damage) return;
     const p = this.player;
     if (p.jumpCharging) {
       p.releaseJump();
@@ -71,6 +99,20 @@ export class Run extends Course {
   }
   step() {
     if (this.done) return;
+    // Stop the course during the reaction: no extra collisions or free distance.
+    if (this.damage) {
+      const damage = this.damage;
+      damage.ticks++;
+      if (damage.type === 'pit' && damage.ticks === FALL_TICKS) return 'shatter';
+      if (damage.ticks < damage.duration) return;
+      this.damage = null;
+      this.done = this.lives === 0 || this.score >= this.goal;
+      if (this.lives > 0) {
+        this.player = new Player();
+        this.land = 1;
+      }
+      return;
+    }
     const level = LEVELS[this.currentLevel];
     const p = this.player,
       wasAir = !p.onGround;
@@ -85,7 +127,6 @@ export class Run extends Course {
     }
     p.update();
     this.distance += speed;
-    this.hit = Math.max(0, this.hit - 1 / 60);
     this.land = Math.max(0, this.land - 0.1);
     if (wasAir && p.onGround) this.land = 1;
     if (Math.random() < level.spawnRate * 2.5) this.spawnObstacle();
@@ -102,10 +143,12 @@ export class Run extends Course {
       );
     if (hit) {
       this.obstacles.splice(this.obstacles.indexOf(hit), 1);
-      this.hit = 0.45;
+      this.cancel();
+      this.damage = new Damage(hit);
       this.lives--;
+      return 'hit';
     }
-    this.done = this.lives <= 0 || this.score >= this.goal;
-    return hit ? 'hit' : this.land === 1 ? 'land' : null;
+    this.done = this.score >= this.goal;
+    return this.land === 1 ? 'land' : null;
   }
 }
