@@ -1,0 +1,183 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Clock, Run } from '../run.mjs';
+import { CONFIG, LEVELS } from '../model.mjs';
+import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from '../rewards.mjs';
+import { Wallet, telegramUserId } from '../wallet.mjs';
+
+test('60, 90, 120 and 144 Hz produce the same charge, jump and distance', () => {
+  function simulate(hz) {
+    const run = new Run(true);
+    run.spawnObstacle = () => {};
+    const clock = new Clock();
+    run.press(0);
+    let charge;
+    for (let i = 0; i < hz; i++) {
+      if (i === hz / 2) {
+        charge = run.charge;
+        run.release(500);
+      }
+      clock.advance(1000 / hz, () => run.step());
+    }
+    return [charge, run.distance, run.player.y];
+  }
+  const baseline = simulate(60);
+  assert.ok(Math.abs(baseline[0] - 0.6) < 0.00001);
+  assert.ok(baseline[2] < CONFIG.GROUND_Y);
+  for (const hz of [90, 120, 144]) assert.deepEqual(simulate(hz), baseline);
+});
+
+test('no jump after a cancelled hold; second jump has 45s cooldown', () => {
+  const run = new Run();
+  run.press(0);
+  run.cancel();
+  assert.equal(run.release(10), undefined);
+  assert.equal(run.player.onGround, true);
+  run.press(10);
+  assert.equal(run.release(20), 'jump');
+  run.step();
+  run.press(30);
+  assert.equal(run.release(40), 'double');
+  assert.equal(run.cooldown, 45040);
+  run.level(1);
+  run.press(500);
+  run.release(510);
+  run.press(520);
+  assert.equal(run.release(530), undefined);
+});
+
+test('each hit costs one life and the third ends the run', () => {
+  const run = new Run();
+  run.spawnObstacle = () => {};
+  for (let i = 0; i < 3; i++) {
+    run.obstacles.push({
+      type: 'pit',
+      x: run.player.x,
+      width: 70,
+      update() {},
+      isOffScreen() {
+        return false;
+      },
+    });
+    assert.equal(run.step(), 'hit');
+    assert.equal(run.lives, 2 - i);
+    assert.equal(run.obstacles.length, 0);
+  }
+  assert.equal(run.done, true);
+});
+
+test('each level has its own rising goal and carries remaining lives and total score over', () => {
+  const run = new Run();
+  run.lives = 2;
+  run.spawnObstacle = () => {};
+  assert.equal(LEVELS.length, 8);
+  let total = 0;
+  for (let i = 0; i < LEVELS.length; i++) {
+    run.level(i);
+    const goal = 500 + 100 * i;
+    assert.equal(run.score, 0);
+    assert.equal(run.totalScore, total);
+    assert.equal(run.goal, goal);
+    if (i > 0) {
+      assert.ok(LEVELS[i].speed > LEVELS[i - 1].speed);
+      assert.ok(LEVELS[i].spawnRate > LEVELS[i - 1].spawnRate);
+    }
+    for (let tick = 0; tick < 2500 && !run.done; tick++) {
+      assert.ok(run.score < goal);
+      run.step();
+    }
+    total += goal;
+    assert.equal(run.done, true);
+    assert.equal(run.score, goal);
+    assert.equal(run.progress, 1);
+    assert.equal(run.totalScore, total);
+    assert.equal(run.lives, 2);
+  }
+  assert.equal(total, 6800);
+});
+
+test('normal, practice and autoplay never finish at 100, 102, 200 or 499', () => {
+  for (const run of [new Run(), new Run(true), new Run(true, true)]) {
+    run.spawnObstacle = () => {};
+    for (const score of [100, 102, 200, 499]) {
+      run.distance = score * 10;
+      run.step();
+      assert.equal(run.done, false);
+    }
+    run.distance = 4999;
+    run.step();
+    assert.equal(run.done, true);
+    assert.equal(run.score, 500);
+  }
+});
+
+test('autoplay stays in demo mode and cycles through all themes without losing lives', () => {
+  const run = new Run(false, true);
+  assert.equal(run.demo, true);
+  for (let i = 0; i < LEVELS.length; i++) {
+    run.level(i);
+    for (let tick = 0; tick < 2500 && !run.done; tick++) run.step();
+    assert.equal(run.done, true);
+    assert.equal(run.score, 500 + i * 100);
+    assert.equal(run.lives, 3);
+  }
+});
+
+test('one entry costs 20; a full run funds exactly one spin', (t) => {
+  const store = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => store.get(key), setItem: (key, value) => store.set(key, value) },
+  });
+  t.after(() => {
+    delete globalThis.localStorage;
+  });
+  assert.equal(points.COINS_COST_PER_GAME, 20);
+  assert.equal(points.addPoints(points.POINTS_PER_8_LEVELS), 100);
+  assert.equal(points.spendPoints(points.WHEEL_COST), true);
+  assert.equal(points.spendPoints(points.WHEEL_COST), false);
+  assert.equal(wheel.IMAGES.length, wheel.SQUARES_COUNT);
+});
+
+test('Telegram launch reads the native user, fails closed on missing or inconsistent data', () => {
+  const initData = new URLSearchParams({ user: JSON.stringify({ id: 123, first_name: '50%' }), hash: 'fixture' }).toString();
+  assert.equal(telegramUserId({ initData, initDataUnsafe: { user: { id: 123 } } }), 123);
+  assert.equal(telegramUserId({ initData }), 123);
+  assert.equal(telegramUserId({ initData, initDataUnsafe: { user: { id: 124 } } }), null);
+  assert.equal(telegramUserId({ initData: 'user=invalid&hash=fixture' }), null);
+  assert.equal(telegramUserId({ initDataUnsafe: { user: { id: 123 } } }), null);
+  assert.equal(telegramUserId(undefined), null);
+});
+
+test('wallet: guest mode never calls the network, mock balance only', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    if (options.method === 'GET') return Response.json(30, { headers: { ETag: '"balance-v1"' } });
+    assert.equal(options.method, 'PUT');
+    assert.equal(options.headers['If-Match'], '"balance-v1"');
+    assert.equal(JSON.parse(options.body), 10);
+    return Response.json(10);
+  });
+  const guest = new Wallet(null);
+  await guest.loadCoinsFromFirebase();
+  assert.equal(await guest.spendCoinsInFirebase(20), false);
+  assert.equal(await guest.addCoinsToFirebase(100), false);
+  assert.equal(fetch.mock.callCount(), 0);
+  const wallet = new Wallet(123);
+  assert.ok(await wallet.loadCoinsFromFirebase());
+  assert.ok(await wallet.spendCoinsInFirebase(20));
+  assert.equal(await wallet.spendCoinsInFirebase(20), false);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('a concurrent rental credit prevents a stale charge, with no unconditional retry', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) =>
+    options.method === 'GET'
+      ? Response.json(80, { headers: { ETag: '"before-rental"' } })
+      : new Response(null, { status: 412 }),
+  );
+  const wallet = new Wallet(123);
+  await wallet.loadCoinsFromFirebase();
+  assert.equal(await wallet.spendCoinsInFirebase(20), false);
+  assert.equal(wallet.coins, 80);
+  assert.equal(fetch.mock.callCount(), 2);
+});
