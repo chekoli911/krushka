@@ -1,6 +1,6 @@
 import { CONFIG } from './model.mjs';
 import { Scenery, rect } from './scenery.mjs';
-import { knight, fire } from './sprites.mjs?v=56';
+import { knight, fire } from './sprites.mjs?v=58';
 
 function pit(c, x, width, floor, height, depth, time) {
   rect(c, '#100a21', x, floor, width, height - floor);
@@ -119,6 +119,8 @@ export class View {
       if (run.lives || damage) knight(c, x, y, 1.4 * u, time, {
         running: !falling && p.onGround,
         air: falling || !p.onGround,
+        velocityY: p.velocityY,
+        groundGap: lift,
         charge: run.charge,
         landing: falling ? 0 : run.land,
         tilt: falling && !this.motion.matches ? damage.fall * 0.72 : 0,

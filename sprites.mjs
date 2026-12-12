@@ -142,7 +142,10 @@ export function knight(
   y,
   size,
   time,
-  { running = false, air = false, charge = 0, landing = 0, tilt = 0, shatter = 0, burn = null } = {},
+  {
+    running = false, air = false, charge = 0, landing = 0, tilt = 0, shatter = 0,
+    burn = null, velocityY = 0, groundGap = Infinity,
+  } = {},
 ) {
   if (!sprite) {
     sprite = document.createElement('canvas');
@@ -193,6 +196,17 @@ export function knight(
     glow.addColorStop(1, '#ff300000');
     rect(target, glow, -size * 38, -size * 38, size * 76, size * 76);
     fire(target, -size * 24, size * 16, size * 46, time);
+    if (air) {
+      // Join the underside to the main flame behind the boots. The trail
+      // stretches on takeoff and draws back towards the feet on descent.
+      const stretch = 0.6 - Math.max(-25, Math.min(25, velocityY)) * 0.012;
+      const reach = Math.min(stretch * (1 - 0.3 * burn ** 4), (groundGap / size + 6) / 54);
+      target.save();
+      target.translate(0, Math.floor(height / 2) - size * 7);
+      target.transform(1, 0, 0.25 * reach, -reach, 0, 0);
+      fire(target, -size * 22, 0, size * 37, time + 0.35);
+      target.restore();
+    }
   }
   if (tilt) target.rotate(tilt);
   if (shatter > 0) {
