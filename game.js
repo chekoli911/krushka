@@ -1,6 +1,6 @@
-import { Clock, Run, LEVEL_GOALS } from './run.mjs?v=56';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=57';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=56';
+import { View } from './view.mjs?v=57';
 import { logo } from './sprites.mjs?v=56';
 import { Wallet, telegramUserId } from './wallet.mjs';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
@@ -101,7 +101,7 @@ $('help').onclick = () =>
   dialog(
     'Knight Rider',
     'Как играть',
-    `Коснись экрана и отпусти для прыжка. Удерживай, чтобы прыгнуть выше. Двойной прыжок доступен раз в 45 секунд.\n\nПерепрыгивай огонь и ямы. У тебя 3 жизни на 8 уровней. Цель первого — ${LEVEL_GOALS[0]} очков, каждого следующего — на 100 больше. Счёт уровня начинается с нуля.\n\nЗа все 8 уровней — 100 призовых очков на розыгрыш. Попытка стоит 20 монет за аренду игр. Демо — без списаний и призов.`,
+    `Коснись экрана и отпусти для прыжка. Удерживай, чтобы прыгнуть выше. Нажми ещё раз в воздухе для двойного прыжка. Фиолетовая шкала восстанавливается за ${DOUBLE_JUMP_MS / 1000} секунд.\n\nПерепрыгивай огонь и ямы. У тебя 3 жизни на 8 уровней. Цель первого — ${LEVEL_GOALS[0]} очков, каждого следующего — на 100 больше. Счёт уровня начинается с нуля.\n\nЗа все 8 уровней — 100 призовых очков на розыгрыш. Попытка стоит 20 монет за аренду игр. Демо — без списаний и призов.`,
     [home, ['Автопоказ уровней', () => begin(true, true)]],
   );
 
@@ -115,6 +115,8 @@ function resume() {
 }
 function begin(demo, showcase = false) {
   run = new Run(demo, showcase);
+  $('jumpMeter').hidden = showcase;
+  $('showcaseTip').hidden = !showcase;
   tone(276, 675, 0.2);
   resume();
 }
@@ -183,8 +185,20 @@ tg?.onEvent?.('deactivated', pause);
 function setText(id, value) {
   if ($(id).textContent !== value) $(id).textContent = value;
 }
+function updateJumpMeter(now) {
+  const remaining = run.doubleJumpRemaining(now);
+  const fill = 1 - remaining / DOUBLE_JUMP_MS;
+  const energy = $('jumpEnergy');
+  energy.style.transform = `scaleX(${fill})`;
+  const percent = String(Math.floor(fill * 100));
+  if (energy.parentElement.getAttribute('aria-valuenow') !== percent) {
+    energy.parentElement.setAttribute('aria-valuenow', percent);
+  }
+  $('jumpMeter').classList.toggle('recharging', remaining > 0);
+  setText('cooldown', remaining ? `${Math.ceil(remaining / 1000)} с` : 'Готов');
+}
 function hud() {
-  const wait = Math.max(0, Math.ceil((run.cooldown - performance.now()) / 1000));
+  if (!run.showcase) updateJumpMeter(performance.now());
   setText(
     'level',
     run.showcase
@@ -201,21 +215,19 @@ function hud() {
     const spent = String(run.heartSpent(i));
     if (el.style.getPropertyValue('--spent') !== spent) el.style.setProperty('--spent', spent);
   });
-  if (run.damage) {
-    setText('instruction', run.damage.type === 'pit' ? (run.damage.fall < 1 ? 'Падение!' : 'Удар!') : 'В огне!');
-    setText('cooldown', '−1 жизнь');
+  if (run.damage?.type === 'pit') {
+    setText('instruction', run.damage.fall < 1 ? 'Падение! −1 жизнь' : 'Удар! −1 жизнь');
     return;
   }
   if (run.showcase) {
     setText('instruction', 'Коснись экрана для выхода');
-    setText('cooldown', 'Автопоказ · без списаний и призов');
     return;
   }
-  setText('instruction', held !== null ? 'Отпусти для прыжка' : 'Нажми или удерживай для прыжка');
-  setText('cooldown', wait ? `Двойной прыжок через ${wait} с` : 'Двойной прыжок готов');
+  const hint = run.damage ? 'В огне! −1 жизнь' : 'Нажми или удерживай для прыжка';
+  setText('instruction', run.player.jumpCharging || run.player.doubleJumpCharging ? 'Отпусти для прыжка' : hint);
 }
 function press(id) {
-  if (!active || run.damage || held !== null) return;
+  if (!active || !run.canControl || held !== null) return;
   if (run.showcase) return openMenu();
   held = id;
   run.press(performance.now());
@@ -377,7 +389,7 @@ function frame(now) {
       const event = run.step();
       view.burst(event);
       if (event === 'hit') {
-        held = null;
+        if (!run.canControl) held = null;
         if (run.damage.type === 'pit') tone(520, 80, 0.6);
         else tone(160, 45, 0.22);
         if (tg?.isVersionAtLeast?.('6.1')) tg.HapticFeedback?.impactOccurred('medium');

@@ -6,6 +6,7 @@ const DISTANCE_PER_POINT = 10;
 const FALL_TICKS = 36;
 const SHATTER_TICKS = 42;
 const BURN_TICKS = 90;
+export const DOUBLE_JUMP_MS = 45_000;
 
 // One simulation clock drives the sprite, heart mask and delayed game-over.
 class Damage {
@@ -70,15 +71,21 @@ export class Run extends Course {
   get charge() {
     return this.player.jumpChargePower || this.player.doubleJumpChargePower;
   }
+  get canControl() {
+    return !this.done && this.lives > 0 && this.damage?.type !== 'pit';
+  }
+  doubleJumpRemaining(now) {
+    return Math.max(0, this.cooldown - now);
+  }
   heartSpent(index) {
     if (index < this.lives) return 0;
     if (index === this.lives && this.damage) return this.damage.progress;
     return 1;
   }
   press(now) {
-    if (this.done || this.damage) return;
+    if (!this.canControl) return;
     if (this.player.onGround) this.player.startJumpCharge();
-    else if (now >= this.cooldown) this.player.startDoubleJumpCharge();
+    else if (this.doubleJumpRemaining(now) === 0) this.player.startDoubleJumpCharge();
   }
   cancel() {
     const p = this.player;
@@ -86,24 +93,24 @@ export class Run extends Course {
     p.jumpChargePower = p.doubleJumpChargePower = 0;
   }
   release(now) {
-    if (this.done || this.damage) return;
+    if (!this.canControl) return;
     const p = this.player;
     if (p.jumpCharging) {
       p.releaseJump();
       return 'jump';
     }
     if (p.doubleJumpCharging && p.releaseDoubleJump()) {
-      this.cooldown = now + 45000;
+      this.cooldown = now + DOUBLE_JUMP_MS;
       return 'double';
     }
   }
   step() {
     if (this.done) return;
-    // Stop the course during the reaction: no extra collisions or free distance.
-    if (this.damage) {
+    // Only a fall stops the course and needs a fresh player on recovery.
+    if (this.damage?.type === 'pit') {
       const damage = this.damage;
       damage.ticks++;
-      if (damage.type === 'pit' && damage.ticks === FALL_TICKS) return 'shatter';
+      if (damage.ticks === FALL_TICKS) return 'shatter';
       if (damage.ticks < damage.duration) return;
       this.damage = null;
       this.done = this.lives === 0 || this.score >= this.goal;
@@ -134,6 +141,7 @@ export class Run extends Course {
     this.obstacles = this.obstacles.filter((o) => !o.isOffScreen());
     if (!this.obstacles.length) this.lastObstacleX = -1000;
     const hit =
+      !this.damage &&
       !this.showcase &&
       this.obstacles.find(
         (o) =>
@@ -143,12 +151,15 @@ export class Run extends Course {
       );
     if (hit) {
       this.obstacles.splice(this.obstacles.indexOf(hit), 1);
-      this.cancel();
       this.damage = new Damage(hit);
       this.lives--;
+      if (!this.canControl) this.cancel();
       return 'hit';
     }
-    this.done = this.score >= this.goal;
+    // Fire overlays the normal run. Keep the current jump and wait for the
+    // heart to drain before allowing another hit, a level change or game over.
+    if (this.damage && ++this.damage.ticks >= this.damage.duration) this.damage = null;
+    this.done = !this.damage && (this.lives === 0 || this.score >= this.goal);
     return this.land === 1 ? 'land' : null;
   }
 }

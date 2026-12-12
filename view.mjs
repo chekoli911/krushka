@@ -112,22 +112,15 @@ export class View {
         // Cross the lip first, then accelerate down to the bottom of the pit.
         x += (center - x) * (1 - (1 - damage.fall) ** 5);
         y += depth * damage.fall ** 2;
-      } else if (burning) {
-        const recoil = Math.min(1, damage.progress * 4);
-        y += lift * recoil;
-        if (!this.motion.matches) {
-          x -= Math.sin(Math.PI * recoil) * 9 * u;
-          y -= Math.sin(Math.PI * recoil) * 14 * u;
-        }
       }
       this.hero = { x, y };
       if (!falling && run.lives && !run.obstacles.some((o) => o.type === 'pit' && o.x < p.x + p.width && o.x + o.width > p.x))
         rect(c, '#13142fa6', x - 17 * u, g, 34 * u, 2);
       if (run.lives || damage) knight(c, x, y, 1.4 * u, time, {
-        running: !falling && (burning || p.onGround),
-        air: falling || (!burning && !p.onGround),
+        running: !falling && p.onGround,
+        air: falling || !p.onGround,
         charge: run.charge,
-        landing: damage ? 0 : run.land,
+        landing: falling ? 0 : run.land,
         tilt: falling && !this.motion.matches ? damage.fall * 0.72 : 0,
         shatter: falling ? damage.shatter : 0,
         burn: burning ? damage.progress : null,
