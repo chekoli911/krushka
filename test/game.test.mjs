@@ -10,6 +10,7 @@ import {
   BALANCE_API_URL,
   BALANCE_API_URL_CONTENTS,
   BALANCE_API_URL_DISCOVERY,
+  BALANCE_TIMEOUT_MS,
   balanceRetry,
   normalizeBalanceUrl,
   discoverBalanceApiUrl,
@@ -321,6 +322,10 @@ test('wallet: late Telegram initData binds on sync and then loads balance', asyn
   assert.ok(await wallet.loadBalance());
   assert.equal(wallet.coins, 77);
   balanceRetry.pauseMs = 1500;
+});
+
+test('balance request timeout is at least 20s for slow tunnels', () => {
+  assert.ok(BALANCE_TIMEOUT_MS >= 20_000);
 });
 
 test('normalizeBalanceUrl accepts https without trailing slash only', () => {

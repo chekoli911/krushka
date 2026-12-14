@@ -29,8 +29,8 @@ export const BALANCE_API_URL_CONTENTS =
 export const BALANCE_API_URL_DISCOVERY =
   'https://raw.githubusercontent.com/chekoli911/game-discountsArenaSALE/main/mobi/krushka_balance_api_url.txt';
 
-const DISCOVER_TIMEOUT_MS = 5000;
-const BALANCE_TIMEOUT_MS = 8000;
+const DISCOVER_TIMEOUT_MS = 8000;
+export const BALANCE_TIMEOUT_MS = 20_000;
 /** Retry knobs (mutable object so tests can set pauseMs = 0). */
 export const balanceRetry = { pauseMs: 1500, limit: 2 };
 

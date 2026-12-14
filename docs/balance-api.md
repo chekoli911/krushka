@@ -16,11 +16,11 @@ export let BALANCE_API_URL = 'https://cab2db36152cb8.app.lhr.life'; // посл�
 
 1. GitHub Contents API  
    `https://api.github.com/repos/chekoli911/game-discountsArenaSALE/contents/mobi/krushka_balance_api_url.txt`  
-   (`cache: no-store`, JSON → `content` base64 → `atob`, trim, валидный `https://…` без `/`, таймаут ≥5 с).
-2. `raw.githubusercontent.com/.../krushka_balance_api_url.txt?t=…` (таймаут ≥5 с).
+   (`cache: no-store`, JSON → `content` base64 → `atob`, trim, валидный `https://…` без `/`, таймаут ≥8 с).
+2. `raw.githubusercontent.com/.../krushka_balance_api_url.txt?t=…` (таймаут ≥8 с).
 3. Константа `BALANCE_API_URL` (только резерв).
 
-Успешный ответ баланса **кэширует** URL на сессию. При сбое баланса (сеть, таймаут, `!ok` вроде 502/503/504) клиент **игнорирует кэш**, перечитывает discovery и повторяет до 2 раз с паузой ~1.5 с. Пока баланс не получен, UI показывает «—» и повторяет в фоне каждые ~30 с.
+Успешный ответ баланса **кэширует** URL на сессию. Запрос баланса ждёт до **20 с** (медленный localhost.run). При сбое (сеть, таймаут, `!ok` вроде 502/503/504) клиент **игнорирует кэш**, перечитывает discovery и повторяет до 2 раз с паузой ~1.5 с. Пока баланс не получен, UI показывает «…» (не «—») и повторяет в фоне каждые ~20 с; «—» только для гостя без Telegram.
 
 `api.github.com` и `raw.githubusercontent.com` отдают `Access-Control-Allow-Origin: *`; в игре нет CSP, блокирующего `connect-src`.
 

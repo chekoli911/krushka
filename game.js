@@ -1,10 +1,10 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS, controlHint } from './run.mjs?v=66';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS, controlHint } from './run.mjs?v=67';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=66';
-import { logo } from './sprites.mjs?v=66';
-import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=66';
+import { View } from './view.mjs?v=67';
+import { logo } from './sprites.mjs?v=67';
+import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=67';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
-import { readSoundPref, writeSoundPref, soundToggleLabel } from './sound.mjs?v=66';
+import { readSoundPref, writeSoundPref, soundToggleLabel } from './sound.mjs?v=67';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world'),
@@ -78,8 +78,14 @@ function toggleSound() {
 $('sound').onclick = toggleSound;
 applySoundUi();
 
+function balanceDisplay() {
+  // Guest: em dash. Telegram user waiting on a slow tunnel: ellipsis until success.
+  if (!wallet.userId) return '—';
+  if (loaded) return String(wallet.coins);
+  return '…';
+}
 function menuInfo() {
-  $('balance').textContent = loaded ? wallet.coins : '—';
+  $('balance').textContent = balanceDisplay();
   $('points').textContent = points.getPoints();
   $('start').disabled = $('demo').disabled = $('help').disabled = busy;
   $('cost').hidden = !wallet.userId || busy;
@@ -88,18 +94,20 @@ function menuInfo() {
 function ensureBalancePolling() {
   if (balancePollStarted || !wallet.userId) return;
   balancePollStarted = true;
-  // While balance is missing show «—» and keep probing; also refresh when idle.
+  // Slow localhost.run tunnels: keep probing ~every 20s while «…» is shown.
   setInterval(() => {
     if (document.hidden || loading) return;
     wallet.syncFromTelegram(tg);
     if (!wallet.userId) return;
     if (!loaded || (!busy && !run)) refresh();
-  }, 30_000);
+  }, 20_000);
 }
 async function refresh() {
   wallet.syncFromTelegram(tg);
   if (!wallet.userId || loading) return loading;
   ensureBalancePolling();
+  // Do not freeze on «—» after a timeout — show «…» while retries continue.
+  if (!loaded) menuInfo();
   loading = wallet.loadBalance();
   loaded = await loading;
   loading = null;
