@@ -4,10 +4,36 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#191633">
+  <meta name="description" content="Krushka · Knight Rider — пиксельный раннер ARENA PSGM для Telegram. Прыгай через огонь и ямы, пройди 8 уровней и крути колесо удачи.">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://chekoli911.github.io/krushka/">
   <title>Krushka · Knight Rider</title>
-  <link rel="stylesheet" href="./styles.css?v=57">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Krushka">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:url" content="https://chekoli911.github.io/krushka/">
+  <meta property="og:title" content="Krushka · Knight Rider">
+  <meta property="og:description" content="Пиксельный раннер ARENA PSGM: прыжки, 8 уровней, монеты и розыгрыш призов в Telegram Mini App.">
+  <meta property="og:image" content="https://chekoli911.github.io/krushka/assets/og-cover.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Krushka — рыцарь на пиксельном пейзаже">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Krushka · Knight Rider">
+  <meta name="twitter:description" content="Пиксельный раннер ARENA PSGM для Telegram Mini App.">
+  <meta name="twitter:image" content="https://chekoli911.github.io/krushka/assets/og-cover.png">
+
+  <link rel="icon" href="./assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="./assets/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png">
+
+  <link rel="stylesheet" href="./styles.css?v=59">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script type="module" src="./game.js?v=58"></script>
+  <script type="module" src="./game.js?v=59"></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -70,7 +96,7 @@
           <span id="instruction"></span>
           <div class="bar"><i id="power"></i></div>
           <div id="jumpMeter">
-            <span>Двойной прыжок</span>
+            <span class="jump-label" data-short="2× прыжок">Двойной прыжок</span>
             <div class="bar" role="progressbar" aria-label="Заряд двойного прыжка" aria-valuenow="100">
               <i id="jumpEnergy"></i>
             </div>

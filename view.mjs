@@ -13,11 +13,12 @@ function pit(c, x, width, floor, height, depth, time) {
 }
 
 export class View {
-  constructor(canvas, safe, actions) {
+  constructor(canvas, safe, actions, hud) {
     this.canvas = canvas;
     this.c = canvas.getContext('2d', { alpha: false });
     this.safe = safe;
     this.actions = actions;
+    this.hud = hud;
     this.motion = matchMedia('(prefers-reduced-motion: reduce)');
     this.time = 0;
     this.particles = [];
@@ -25,7 +26,7 @@ export class View {
     const resize = new ResizeObserver(() => {
       this.dirty = true;
     });
-    for (const el of [canvas, safe, actions]) resize.observe(el);
+    for (const el of [canvas, safe, actions, hud].filter(Boolean)) resize.observe(el);
   }
   resize(run) {
     const canvas = this.canvas,
@@ -39,8 +40,16 @@ export class View {
     const w = (canvas.width = Math.round(width / density));
     const h = (canvas.height = Math.round(height / density));
     this.c.imageSmoothingEnabled = false;
+    // Keep the knight clear of the live HUD chrome (header + bottom meters).
+    const hudHeader = this.hud?.querySelector?.('header');
+    const control = this.hud?.querySelector?.('#control');
+    const topChrome = hudHeader && !this.hud.hidden ? hudHeader.getBoundingClientRect().bottom - safe.top + 10 : 78;
+    const bottomChrome =
+      control && !this.hud.hidden
+        ? Math.max(72, safe.bottom - control.getBoundingClientRect().top + 8)
+        : Math.max(68, safe.height * 0.16);
     const floor = run
-      ? safe.bottom - Math.max(68, safe.height * 0.16)
+      ? safe.bottom - bottomChrome
       : wide
         ? safe.bottom - safe.height * 0.19
         : Math.min(safe.top + safe.height * 0.683, this.actions.getBoundingClientRect().top - 24);
@@ -50,7 +59,7 @@ export class View {
     // Keep the same 400 gameplay units ahead of the character after rotation.
     this.unit = Math.min(w / 400, h / 370);
     this.origin = w - 400 * this.unit;
-    this.space = Math.max(45, g - (safe.top + 78) / density - 55 * this.unit);
+    this.space = Math.max(45, g - (safe.top + Math.max(56, topChrome)) / density - 55 * this.unit);
     this.particles.length = 0;
   }
   burst(event) {

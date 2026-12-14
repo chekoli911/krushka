@@ -241,35 +241,47 @@ test('Telegram launch reads the native user, fails closed on missing or inconsis
   assert.equal(telegramUserId(undefined), null);
 });
 
-test('wallet: guest mode never calls the network, mock balance only', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
-    if (options.method === 'GET') return Response.json(30, { headers: { ETag: '"balance-v1"' } });
-    assert.equal(options.method, 'PUT');
-    assert.equal(options.headers['If-Match'], '"balance-v1"');
-    assert.equal(JSON.parse(options.body), 10);
-    return Response.json(10);
+test('wallet: guest / empty API URL never calls the network', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    assert.fail('fetch must not run without BALANCE_API_URL');
   });
-  const guest = new Wallet(null);
-  await guest.loadCoinsFromFirebase();
-  assert.equal(await guest.spendCoinsInFirebase(20), false);
-  assert.equal(await guest.addCoinsToFirebase(100), false);
+  const guest = new Wallet(null, '');
+  assert.equal(await guest.loadBalance(), false);
+  assert.equal(await guest.spendCoins(20), false);
+  assert.equal(await guest.addCoins(100), false);
   assert.equal(fetch.mock.callCount(), 0);
-  const wallet = new Wallet(123);
-  assert.ok(await wallet.loadCoinsFromFirebase());
-  assert.ok(await wallet.spendCoinsInFirebase(20));
-  assert.equal(await wallet.spendCoinsInFirebase(20), false);
+});
+
+test('wallet: loads balance from Arena API with initData header', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const href = String(url);
+    if (options.method === 'GET') {
+      assert.match(href, /\/balance\?tg_id=123$/);
+      assert.equal(options.headers['X-Telegram-Init-Data'], 'user=%7B%22id%22%3A123%7D&hash=fixture');
+      return Response.json({ balance: 30 });
+    }
+    if (href.endsWith('/spend')) {
+      assert.equal(options.method, 'POST');
+      assert.equal(JSON.parse(options.body).amount, 20);
+      return Response.json({ balance: 10 });
+    }
+    assert.fail(`unexpected ${options.method} ${href}`);
+  });
+  const wallet = new Wallet(123, 'user=%7B%22id%22%3A123%7D&hash=fixture', 'https://balance.test');
+  assert.ok(await wallet.loadBalance());
+  assert.equal(wallet.coins, 30);
+  assert.ok(await wallet.spendCoins(20));
+  assert.equal(wallet.coins, 10);
+  assert.equal(await wallet.spendCoins(20), false);
   assert.equal(fetch.mock.callCount(), 2);
 });
 
-test('a concurrent rental credit prevents a stale charge, with no unconditional retry', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) =>
-    options.method === 'GET'
-      ? Response.json(80, { headers: { ETag: '"before-rental"' } })
-      : new Response(null, { status: 412 }),
-  );
-  const wallet = new Wallet(123);
-  await wallet.loadCoinsFromFirebase();
-  assert.equal(await wallet.spendCoinsInFirebase(20), false);
-  assert.equal(wallet.coins, 80);
-  assert.equal(fetch.mock.callCount(), 2);
+test('wallet: offline keeps prior coins and returns false', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('offline');
+  });
+  const wallet = new Wallet(123, 'init', 'https://balance.test');
+  wallet.coins = 50;
+  assert.equal(await wallet.loadBalance(), false);
+  assert.equal(wallet.coins, 50);
 });

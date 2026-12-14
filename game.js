@@ -1,15 +1,15 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=57';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=59';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=58';
-import { logo } from './sprites.mjs?v=58';
-import { Wallet, telegramUserId } from './wallet.mjs';
+import { View } from './view.mjs?v=59';
+import { logo } from './sprites.mjs?v=59';
+import { Wallet, telegramUserId } from './wallet.mjs?v=59';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world'),
-  view = new View(canvas, $('safe'), $('actions'));
+  view = new View(canvas, $('safe'), $('actions'), $('hud'));
 const tg = window.Telegram?.WebApp;
-const wallet = new Wallet(telegramUserId(tg));
+const wallet = new Wallet(telegramUserId(tg), tg?.initData || '');
 const clock = new Clock();
 const hearts = [...$('hearts').children];
 const names = ['Утро', 'День', 'Восход', 'Закат', 'Ночь', 'Полночь', 'Рассвет', 'Буря'];
@@ -58,7 +58,7 @@ function menuInfo() {
 }
 async function refresh() {
   if (!wallet.userId || loading) return loading;
-  loading = wallet.loadCoinsFromFirebase();
+  loading = wallet.loadBalance();
   loaded = await loading;
   loading = null;
   menuInfo();
@@ -142,7 +142,7 @@ $('start').onclick = async () => {
         `У тебя ${wallet.coins} из ${price} монет. Монеты начисляются за аренду игр.`,
         [home],
       );
-    } else if (await wallet.spendCoinsInFirebase(price)) {
+    } else if (await wallet.spendCoins(price)) {
       begin(false);
     } else {
       dialog('Баланс', 'Не удалось начать', 'Проверь баланс перед следующей попыткой.', [home]);
@@ -353,7 +353,7 @@ async function spin() {
   let result = `Приз №${win}`;
   if (win === 6) {
     result =
-      (await refresh()) && (await wallet.addCoinsToFirebase(100))
+      (await refresh()) && (await wallet.addCoins(100))
         ? '+100 монет'
         : 'Не удалось подтвердить начисление. Обратись в поддержку.';
   }
