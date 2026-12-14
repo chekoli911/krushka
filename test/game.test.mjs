@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Clock, Run, controlHint } from '../run.mjs';
 import { CONFIG, LEVELS } from '../model.mjs';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from '../rewards.mjs';
+import { SOUND_STORAGE_KEY, readSoundPref, writeSoundPref, soundToggleLabel } from '../sound.mjs';
 import {
   Wallet,
   telegramUserId,
@@ -36,6 +37,22 @@ test('60, 90, 120 and 144 Hz produce the same charge, jump and distance', () => 
   assert.ok(Math.abs(baseline[0] - 0.6) < 0.00001);
   assert.ok(baseline[2] < CONFIG.GROUND_Y);
   for (const hz of [90, 120, 144]) assert.deepEqual(simulate(hz), baseline);
+});
+
+test('sound pref persists across reads and labels match state', () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+  assert.equal(readSoundPref(storage), false);
+  assert.equal(writeSoundPref(true, storage), true);
+  assert.equal(store.get(SOUND_STORAGE_KEY), '1');
+  assert.equal(readSoundPref(storage), true);
+  assert.equal(soundToggleLabel(true), 'Звук вкл');
+  assert.equal(writeSoundPref(false, storage), true);
+  assert.equal(readSoundPref(storage), false);
+  assert.equal(soundToggleLabel(false), 'Звук выкл');
 });
 
 test('controlHint: jump hold/release tips only on level 1', () => {

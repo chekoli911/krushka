@@ -1,9 +1,10 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS, controlHint } from './run.mjs?v=65';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS, controlHint } from './run.mjs?v=66';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=65';
-import { logo } from './sprites.mjs?v=65';
-import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=65';
+import { View } from './view.mjs?v=66';
+import { logo } from './sprites.mjs?v=66';
+import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=66';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
+import { readSoundPref, writeSoundPref, soundToggleLabel } from './sound.mjs?v=66';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world'),
@@ -26,10 +27,18 @@ let run = null,
   loaded = false,
   balancePollStarted = false;
 let audio,
-  sound = false;
+  sound = readSoundPref();
+
+function ensureAudio() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return false;
+  audio ??= new AudioCtx();
+  audio.resume();
+  return true;
+}
 
 function tone(from, to, duration = 0.13) {
-  if (!sound || !audio) return;
+  if (!sound || !ensureAudio()) return;
   const osc = audio.createOscillator(),
     gain = audio.createGain(),
     t = audio.currentTime;
@@ -42,18 +51,32 @@ function tone(from, to, duration = 0.13) {
   osc.start(t);
   osc.stop(t + duration);
 }
-$('sound').onclick = () => {
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!Audio) return;
-  audio ??= new Audio();
-  audio.resume();
+
+function paintSoundControl(el) {
+  if (!el) return;
+  el.setAttribute('aria-pressed', String(sound));
+  el.setAttribute('aria-label', soundToggleLabel(sound));
+  const icon = el.querySelector('use');
+  if (icon) icon.setAttribute('href', sound ? '#speaker' : '#mute');
+  const label = el.querySelector('.sound-label');
+  if (label) label.textContent = soundToggleLabel(sound);
+}
+
+function applySoundUi() {
+  paintSoundControl($('sound'));
+  paintSoundControl($('pauseSound'));
+}
+
+function toggleSound() {
+  if (!ensureAudio()) return;
   sound = !sound;
-  $('sound').setAttribute('aria-pressed', String(sound));
-  $('sound')
-    .querySelector('use')
-    .setAttribute('href', sound ? '#speaker' : '#mute');
+  writeSoundPref(sound);
+  applySoundUi();
   tone(490, 980);
-};
+}
+
+$('sound').onclick = toggleSound;
+applySoundUi();
 
 function menuInfo() {
   $('balance').textContent = loaded ? wallet.coins : '—';
@@ -133,11 +156,27 @@ function dialog(label, heading, copy, buttons) {
   $('copy').textContent = copy;
   $('reel').hidden = true;
   $('buttons').replaceChildren();
-  buttons.forEach(([text, action], i) => {
+  buttons.forEach(([text, action, opts], i) => {
     const button = document.createElement('button');
     if (i === 0) button.className = 'gold';
-    button.textContent = text;
-    button.onclick = action;
+    if (opts?.id) button.id = opts.id;
+    if (opts?.sound) {
+      button.classList.add('sound-toggle');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      svg.append(use);
+      const span = document.createElement('span');
+      span.className = 'sound-label';
+      button.append(svg, span);
+      paintSoundControl(button);
+      button.onclick = () => {
+        toggleSound();
+        paintSoundControl(button);
+      };
+    } else {
+      button.textContent = text;
+      button.onclick = action;
+    }
     $('buttons').append(button);
   });
   $('panel').scrollTop = 0;
@@ -217,7 +256,7 @@ function pause() {
     'Knight Rider',
     'Пауза',
     `Уровень ${run.currentLevel + 1} из ${LEVELS.length} · ${names[run.currentLevel]}\nСчёт: ${run.score} / ${run.goal}`,
-    [['Продолжить', resume], exit],
+    [['Продолжить', resume], [null, null, { id: 'pauseSound', sound: true }], exit],
   );
 }
 $('pauseBtn').onclick = pause;

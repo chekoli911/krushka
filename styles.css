@@ -469,6 +469,12 @@ h2 {
   font-size: 18px;
   min-height: 52px;
 }
+#buttons .sound-toggle {
+  gap: 10px;
+}
+#buttons .sound-toggle .sound-label {
+  font: inherit;
+}
 #reel {
   --card: min(41cqw, 26cqh, 160px);
   margin-top: 16px;
