@@ -168,6 +168,19 @@ export class Wallet {
     this.baseUrl = this.fixedBase ? normalizeBalanceUrl(baseUrl) || '' : normalizeBalanceUrl(BALANCE_API_URL) || '';
   }
 
+  /**
+   * Re-bind Telegram identity. Mini App reopen / bfcache can leave the first
+   * constructor snapshot empty even though WebApp.initData arrives later.
+   */
+  syncFromTelegram(app) {
+    const id = telegramUserId(app);
+    const initData = app?.initData || '';
+    const changed = id !== this.userId || initData !== this.initData;
+    this.userId = id;
+    this.initData = initData;
+    return changed;
+  }
+
   async resolveBase({ force = false } = {}) {
     if (this.fixedBase) return this.baseUrl;
     this.baseUrl = await discoverBalanceApiUrl({ force });

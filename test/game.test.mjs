@@ -252,6 +252,42 @@ test('Telegram launch reads the native user, fails closed on missing or inconsis
   assert.equal(telegramUserId(undefined), null);
 });
 
+test('wallet: late Telegram initData binds on sync and then loads balance', async (t) => {
+  resetBalanceDiscovery();
+  balanceRetry.pauseMs = 0;
+  const initData = new URLSearchParams({ user: JSON.stringify({ id: 99 }), hash: 'fixture' }).toString();
+  const app = { initData: '', initDataUnsafe: {} };
+  const wallet = new Wallet(telegramUserId(app), app.initData || '', 'https://balance.test');
+  assert.equal(wallet.userId, null);
+  assert.equal(await wallet.loadBalance(), false);
+
+  app.initData = initData;
+  app.initDataUnsafe = { user: { id: 99 } };
+  assert.equal(wallet.syncFromTelegram(app), true);
+  assert.equal(wallet.userId, 99);
+  assert.equal(wallet.initData, initData);
+
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.match(String(url), /\/balance\?tg_id=99$/);
+    assert.equal(options.headers['X-Telegram-Init-Data'], initData);
+    return Response.json({ balance: 77 });
+  });
+  assert.ok(await wallet.loadBalance());
+  assert.equal(wallet.coins, 77);
+
+  // Second "reopen": empty snapshot then sync again must not stick on guest mode.
+  app.initData = '';
+  app.initDataUnsafe = {};
+  wallet.syncFromTelegram(app);
+  assert.equal(wallet.userId, null);
+  app.initData = initData;
+  app.initDataUnsafe = { user: { id: 99 } };
+  wallet.syncFromTelegram(app);
+  assert.ok(await wallet.loadBalance());
+  assert.equal(wallet.coins, 77);
+  balanceRetry.pauseMs = 1500;
+});
+
 test('normalizeBalanceUrl accepts https without trailing slash only', () => {
   assert.equal(normalizeBalanceUrl('https://a.example'), 'https://a.example');
   assert.equal(normalizeBalanceUrl(' https://a.example '), 'https://a.example');

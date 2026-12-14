@@ -1,15 +1,20 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=63';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=64';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=63';
-import { logo } from './sprites.mjs?v=63';
-import { Wallet, telegramUserId } from './wallet.mjs?v=63';
+import { View } from './view.mjs?v=64';
+import { logo } from './sprites.mjs?v=64';
+import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=64';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('world'),
   view = new View(canvas, $('safe'), $('actions'), $('hud'));
 const tg = window.Telegram?.WebApp;
-const wallet = new Wallet(telegramUserId(tg), tg?.initData || '');
+// ready() before the first initData read — on Mini App reopen WebView can hydrate late.
+tg?.ready();
+tg?.expand();
+if (tg?.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes?.();
+const wallet = new Wallet(null, '');
+wallet.syncFromTelegram(tg);
 const clock = new Clock();
 const hearts = [...$('hearts').children];
 const names = ['Утро', 'День', 'Восход', 'Закат', 'Ночь', 'Полночь', 'Рассвет', 'Буря'];
@@ -18,7 +23,8 @@ let run = null,
   held = null,
   busy = false,
   loading = null,
-  loaded = false;
+  loaded = false,
+  balancePollStarted = false;
 let audio,
   sound = false;
 
@@ -56,13 +62,53 @@ function menuInfo() {
   $('cost').hidden = !wallet.userId || busy;
   $('startText').textContent = busy ? 'Подождите…' : wallet.userId ? 'Играть' : 'Играть в Telegram';
 }
+function ensureBalancePolling() {
+  if (balancePollStarted || !wallet.userId) return;
+  balancePollStarted = true;
+  // While balance is missing show «—» and keep probing; also refresh when idle.
+  setInterval(() => {
+    if (document.hidden || loading) return;
+    wallet.syncFromTelegram(tg);
+    if (!wallet.userId) return;
+    if (!loaded || (!busy && !run)) refresh();
+  }, 30_000);
+}
 async function refresh() {
+  wallet.syncFromTelegram(tg);
   if (!wallet.userId || loading) return loading;
+  ensureBalancePolling();
   loading = wallet.loadBalance();
   loaded = await loading;
   loading = null;
   menuInfo();
   return loaded;
+}
+/** Re-open / bfcache: drop stale tunnel host and re-read Telegram launch payload. */
+function resumeBalanceSession({ forceDiscover = false } = {}) {
+  wallet.syncFromTelegram(tg);
+  menuInfo();
+  if (!wallet.userId) return watchTelegramLaunch();
+  if (forceDiscover) resetBalanceDiscovery();
+  ensureBalancePolling();
+  return refresh();
+}
+function watchTelegramLaunch() {
+  if (!tg || wallet.userId) return;
+  let tries = 0;
+  const timer = setInterval(() => {
+    tries += 1;
+    wallet.syncFromTelegram(tg);
+    menuInfo();
+    if (wallet.userId) {
+      clearInterval(timer);
+      ensureBalancePolling();
+      resetBalanceDiscovery();
+      refresh();
+    } else if (tries >= 40) {
+      // ~10s — stay on «—»; visibility/focus handlers will retry when initData arrives.
+      clearInterval(timer);
+    }
+  }, 250);
 }
 function openMenu() {
   active = false;
@@ -412,15 +458,16 @@ function frame(now) {
 }
 logo($('title'));
 openMenu();
-tg?.ready();
-tg?.expand();
-if (tg?.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes?.();
-if (wallet.userId) {
-  refresh();
-  // While balance is missing show «—» and keep probing; also refresh when idle.
-  setInterval(() => {
-    if (document.hidden || loading) return;
-    if (!loaded || (!busy && !run)) refresh();
-  }, 30_000);
-}
+resumeBalanceSession({ forceDiscover: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) resumeBalanceSession({ forceDiscover: true });
+});
+window.addEventListener('pageshow', (event) => {
+  // Telegram WebView often restores from bfcache with a dead tunnel URL in memory.
+  if (event.persisted) resumeBalanceSession({ forceDiscover: true });
+});
+window.addEventListener('focus', () => {
+  wallet.syncFromTelegram(tg);
+  if (wallet.userId && !loaded && !loading) resumeBalanceSession({ forceDiscover: true });
+});
 requestAnimationFrame(frame);
