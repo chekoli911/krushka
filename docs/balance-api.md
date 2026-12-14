@@ -7,12 +7,20 @@
 В `wallet.mjs`:
 
 ```js
-export let BALANCE_API_URL = 'https://….app.lhr.life';
+export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life'; // fallback
 ```
 
-Без trailing slash. Пока строка пустая, UI показывает «—», демо работает, игра не падает.
+Без trailing slash. Пустая строка → UI показывает «—», демо работает, игра не падает.
 
-Публичный HTTPS сейчас через **localhost.run** (скрипт `keep_balance_tunnel.py` в Arena-Collection). URL может меняться после переподключения — тогда обновите `BALANCE_API_URL` и запушьте `main`.
+**Автообнаружение:** перед запросом баланса клиент читает
+
+`https://raw.githubusercontent.com/chekoli911/game-discountsArenaSALE/main/mobi/krushka_balance_api_url.txt`
+
+(с `?t=` cache-bust, таймаут ~3 с, кэш на сессию). В файле — один `https://…` URL без хвостового `/`. При ошибке discovery → fallback `BALANCE_API_URL`. При сетевой ошибке запроса баланса discovery сбрасывается один раз и запрос повторяется.
+
+`raw.githubusercontent.com` отдаёт `Access-Control-Allow-Origin: *`; в игре нет CSP, блокирующего `connect-src` на этот хост.
+
+Публичный HTTPS через **localhost.run** (`keep_balance_tunnel.py` в Arena-Collection). После reconnect туннеля обновите txt в `game-discountsArenaSALE` (и при желании fallback в `wallet.mjs`).
 
 ## Эндпоинты
 
@@ -100,7 +108,7 @@ curl -sS 'http://127.0.0.1:8791/balance?tg_id=1'
 ## Чеклист
 
 1. Arena-Collection бот запущен, в логе есть `Balance API: http://127.0.0.1:8791`.
-2. `./start_balance_tunnel.sh` и актуальный URL в `wallet.mjs`.
+2. `./start_balance_tunnel.sh` → актуальный URL в `data/balance_public_url.txt` и в `mobi/krushka_balance_api_url.txt` (game-discountsArenaSALE).
 3. Mini App в Telegram: вместо «—» виден баланс.
 
 **Секреты** (`BOT_TOKEN` и т.п.) только в env на Mac.

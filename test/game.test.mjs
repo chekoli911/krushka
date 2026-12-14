@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { Clock, Run } from '../run.mjs';
 import { CONFIG, LEVELS } from '../model.mjs';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from '../rewards.mjs';
-import { Wallet, telegramUserId } from '../wallet.mjs';
+import {
+  Wallet,
+  telegramUserId,
+  BALANCE_API_URL,
+  BALANCE_API_URL_DISCOVERY,
+  normalizeBalanceUrl,
+  discoverBalanceApiUrl,
+  resetBalanceDiscovery,
+} from '../wallet.mjs';
 
 test('60, 90, 120 and 144 Hz produce the same charge, jump and distance', () => {
   function simulate(hz) {
@@ -241,9 +249,18 @@ test('Telegram launch reads the native user, fails closed on missing or inconsis
   assert.equal(telegramUserId(undefined), null);
 });
 
-test('wallet: guest / empty API URL never calls the network', async (t) => {
+test('normalizeBalanceUrl accepts https without trailing slash only', () => {
+  assert.equal(normalizeBalanceUrl('https://a.example'), 'https://a.example');
+  assert.equal(normalizeBalanceUrl(' https://a.example '), 'https://a.example');
+  assert.equal(normalizeBalanceUrl('https://a.example/'), null);
+  assert.equal(normalizeBalanceUrl('http://a.example'), null);
+  assert.equal(normalizeBalanceUrl('not a url'), null);
+  assert.equal(normalizeBalanceUrl(''), null);
+});
+
+test('wallet: guest never calls the network', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => {
-    assert.fail('fetch must not run without BALANCE_API_URL');
+    assert.fail('fetch must not run for guests');
   });
   const guest = new Wallet(null, '');
   assert.equal(await guest.loadBalance(), false);
@@ -276,7 +293,7 @@ test('wallet: loads balance from Arena API with initData header', async (t) => {
   assert.equal(fetch.mock.callCount(), 2);
 });
 
-test('wallet: offline keeps prior coins and returns false', async (t) => {
+test('wallet: offline with fixed base keeps prior coins', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => {
     throw new Error('offline');
   });
@@ -284,4 +301,66 @@ test('wallet: offline keeps prior coins and returns false', async (t) => {
   wallet.coins = 50;
   assert.equal(await wallet.loadBalance(), false);
   assert.equal(wallet.coins, 50);
+});
+
+test('discoverBalanceApiUrl caches https URL and falls back on bad/empty', async () => {
+  resetBalanceDiscovery();
+  assert.match(BALANCE_API_URL, /^https:\/\//);
+  assert.match(BALANCE_API_URL_DISCOVERY, /raw\.githubusercontent\.com/);
+  const url = await discoverBalanceApiUrl({
+    fetchImpl: async (href) => {
+      assert.match(String(href), /\?t=\d+/);
+      return new Response('https://live.example.lhr.life\n', { status: 200 });
+    },
+  });
+  assert.equal(url, 'https://live.example.lhr.life');
+  assert.equal(
+    await discoverBalanceApiUrl({
+      fetchImpl: async () => {
+        throw new Error('should use cache');
+      },
+    }),
+    'https://live.example.lhr.life',
+  );
+
+  resetBalanceDiscovery();
+  assert.equal(
+    await discoverBalanceApiUrl({
+      fetchImpl: async () => new Response('http://insecure.example/\n', { status: 200 }),
+    }),
+    BALANCE_API_URL,
+  );
+
+  resetBalanceDiscovery();
+  assert.equal(
+    await discoverBalanceApiUrl({
+      fetchImpl: async () => {
+        throw new Error('timeout');
+      },
+    }),
+    BALANCE_API_URL,
+  );
+});
+
+test('wallet: network error rediscovers once and retries balance', async (t) => {
+  resetBalanceDiscovery();
+  let balanceCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const href = String(url);
+    if (href.includes('raw.githubusercontent.com')) {
+      return new Response('https://fresh.example.lhr.life\n', { status: 200 });
+    }
+    if (href.includes('/balance')) {
+      balanceCalls += 1;
+      if (balanceCalls === 1) throw new Error('tunnel down');
+      assert.match(href, /^https:\/\/fresh\.example\.lhr\.life\/balance\?tg_id=7$/);
+      return Response.json({ balance: 42 });
+    }
+    assert.fail(href);
+  });
+  const wallet = new Wallet(7, 'init');
+  assert.ok(await wallet.loadBalance());
+  assert.equal(wallet.coins, 42);
+  assert.equal(balanceCalls, 2);
+  assert.equal(wallet.baseUrl, 'https://fresh.example.lhr.life');
 });

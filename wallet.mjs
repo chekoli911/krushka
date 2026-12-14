@@ -15,25 +15,93 @@ export function telegramUserId(app) {
 }
 
 /**
- * Base URL of the Arena-Collection balance HTTP server (no trailing slash).
- * Owner sets this after exposing the Mac bot via Cloudflare Tunnel / ngrok.
- * Example: 'https://krushka-balance.example.com'
- * Leave empty to keep the UI on «—» without crashing (demo/guest still works).
+ * Fallback base URL of the Arena-Collection balance API (no trailing slash).
+ * Live tunnel host is also published at BALANCE_API_URL_DISCOVERY and may change.
  * See docs/balance-api.md.
  */
-export let BALANCE_API_URL = 'https://3c58a533f6c459.app.lhr.life';
+export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life';
 
-function normalizeBase(url) {
-  return String(url || '').trim().replace(/\/+$/, '');
+/** Plain-text HTTPS URL of the current tunnel; raw.githubusercontent.com sends ACAO *. */
+export const BALANCE_API_URL_DISCOVERY =
+  'https://raw.githubusercontent.com/chekoli911/game-discountsArenaSALE/main/mobi/krushka_balance_api_url.txt';
+
+const DISCOVER_TIMEOUT_MS = 3000;
+
+/** Session cache: null = not resolved yet; string = last good/fallback base. */
+let cachedBalanceUrl = null;
+let discoverInFlight = null;
+
+/** Accept only https://… without a trailing slash. */
+export function normalizeBalanceUrl(url) {
+  const raw = String(url ?? '').trim();
+  if (!raw || /\s/.test(raw) || raw.endsWith('/')) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export function resetBalanceDiscovery() {
+  cachedBalanceUrl = null;
+  discoverInFlight = null;
+}
+
+export async function discoverBalanceApiUrl({ force = false, fetchImpl = fetch } = {}) {
+  const fallback = normalizeBalanceUrl(BALANCE_API_URL) || '';
+  if (!force && cachedBalanceUrl != null) return cachedBalanceUrl;
+  if (!force && discoverInFlight) return discoverInFlight;
+
+  discoverInFlight = (async () => {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), DISCOVER_TIMEOUT_MS);
+      let text = '';
+      try {
+        const response = await fetchImpl(`${BALANCE_API_URL_DISCOVERY}?t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-store',
+          signal: ctrl.signal,
+          headers: { Accept: 'text/plain' },
+        });
+        if (response.ok) text = (await response.text()).trim().split(/\s+/)[0] || '';
+      } finally {
+        clearTimeout(timer);
+      }
+      cachedBalanceUrl = normalizeBalanceUrl(text) || fallback;
+      return cachedBalanceUrl;
+    } catch {
+      cachedBalanceUrl = fallback;
+      return cachedBalanceUrl;
+    } finally {
+      discoverInFlight = null;
+    }
+  })();
+
+  return discoverInFlight;
 }
 
 // Coin balance comes from Arena-Collection on the owner's Mac — not Firebase.
 export class Wallet {
-  constructor(userId, initData = '', baseUrl = BALANCE_API_URL) {
+  /**
+   * @param {number|null} userId
+   * @param {string} initData
+   * @param {string} [baseUrl] Fixed base (tests). Omit to auto-discover each session.
+   */
+  constructor(userId, initData = '', baseUrl) {
     this.userId = userId;
     this.initData = initData || '';
-    this.baseUrl = normalizeBase(baseUrl);
     this.coins = 0;
+    this.fixedBase = arguments.length >= 3;
+    this.baseUrl = this.fixedBase ? normalizeBalanceUrl(baseUrl) || '' : normalizeBalanceUrl(BALANCE_API_URL) || '';
+  }
+
+  async resolveBase({ force = false } = {}) {
+    if (this.fixedBase) return this.baseUrl;
+    this.baseUrl = await discoverBalanceApiUrl({ force });
+    return this.baseUrl;
   }
 
   endpoint(path = 'balance') {
@@ -50,10 +118,11 @@ export class Wallet {
 
   async loadBalance() {
     if (!this.userId) return false;
-    const base = this.endpoint('balance');
-    if (!base) return false;
-    try {
-      const url = new URL(base);
+    await this.resolveBase();
+    if (!this.baseUrl) return false;
+
+    const once = async () => {
+      const url = new URL(this.endpoint('balance'));
       url.searchParams.set('tg_id', String(this.userId));
       const response = await fetch(url, {
         method: 'GET',
@@ -66,19 +135,31 @@ export class Wallet {
       if (!Number.isSafeInteger(coins) || coins < 0) return false;
       this.coins = coins;
       return true;
+    };
+
+    try {
+      return await once();
     } catch {
-      return false;
+      if (this.fixedBase) return false;
+      // Tunnel host may have rotated — refresh discovery once and retry.
+      await this.resolveBase({ force: true });
+      if (!this.baseUrl) return false;
+      try {
+        return await once();
+      } catch {
+        return false;
+      }
     }
   }
 
   // Optional write path on the same host (see docs/balance-api.md).
-  // Keeps start/prize flows working without Firebase.
   async mutate(path, amount) {
     if (!this.userId || !Number.isSafeInteger(amount) || amount <= 0) return false;
-    const endpoint = this.endpoint(path);
-    if (!endpoint) return false;
-    try {
-      const response = await fetch(endpoint, {
+    await this.resolveBase();
+    if (!this.endpoint(path)) return false;
+
+    const once = async () => {
+      const response = await fetch(this.endpoint(path), {
         method: 'POST',
         cache: 'no-store',
         headers: {
@@ -93,8 +174,19 @@ export class Wallet {
       if (!Number.isSafeInteger(coins) || coins < 0) return false;
       this.coins = coins;
       return true;
+    };
+
+    try {
+      return await once();
     } catch {
-      return false;
+      if (this.fixedBase) return false;
+      await this.resolveBase({ force: true });
+      if (!this.endpoint(path)) return false;
+      try {
+        return await once();
+      } catch {
+        return false;
+      }
     }
   }
 
