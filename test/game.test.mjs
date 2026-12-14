@@ -7,10 +7,13 @@ import {
   Wallet,
   telegramUserId,
   BALANCE_API_URL,
+  BALANCE_API_URL_CONTENTS,
   BALANCE_API_URL_DISCOVERY,
+  balanceRetry,
   normalizeBalanceUrl,
   discoverBalanceApiUrl,
   resetBalanceDiscovery,
+  cacheBalanceApiUrl,
 } from '../wallet.mjs';
 
 test('60, 90, 120 and 144 Hz produce the same charge, jump and distance', () => {
@@ -303,24 +306,56 @@ test('wallet: offline with fixed base keeps prior coins', async (t) => {
   assert.equal(wallet.coins, 50);
 });
 
-test('discoverBalanceApiUrl caches https URL and falls back on bad/empty', async () => {
+test('discoverBalanceApiUrl prefers Contents API, then raw, then constant', async () => {
   resetBalanceDiscovery();
   assert.match(BALANCE_API_URL, /^https:\/\//);
+  assert.match(BALANCE_API_URL_CONTENTS, /api\.github\.com/);
   assert.match(BALANCE_API_URL_DISCOVERY, /raw\.githubusercontent\.com/);
-  const url = await discoverBalanceApiUrl({
+
+  const fromApi = await discoverBalanceApiUrl({
     fetchImpl: async (href) => {
-      assert.match(String(href), /\?t=\d+/);
-      return new Response('https://live.example.lhr.life\n', { status: 200 });
+      assert.match(String(href), /api\.github\.com/);
+      const body = {
+        encoding: 'base64',
+        content: Buffer.from('https://from-api.example.lhr.life\n').toString('base64'),
+      };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
     },
   });
-  assert.equal(url, 'https://live.example.lhr.life');
+  assert.equal(fromApi, 'https://from-api.example.lhr.life');
+  // Session cache is empty until a successful balance call — rediscover without cache.
   assert.equal(
     await discoverBalanceApiUrl({
       fetchImpl: async () => {
-        throw new Error('should use cache');
+        throw new Error('should not be cached yet');
       },
     }),
-    'https://live.example.lhr.life',
+    BALANCE_API_URL,
+  );
+
+  cacheBalanceApiUrl('https://from-api.example.lhr.life');
+  assert.equal(
+    await discoverBalanceApiUrl({
+      fetchImpl: async () => {
+        throw new Error('should use session cache');
+      },
+    }),
+    'https://from-api.example.lhr.life',
+  );
+
+  resetBalanceDiscovery();
+  assert.equal(
+    await discoverBalanceApiUrl({
+      fetchImpl: async (href) => {
+        if (String(href).includes('api.github.com')) return new Response('{}', { status: 500 });
+        assert.match(String(href), /raw\.githubusercontent\.com.*\?t=\d+/);
+        return new Response('https://from-raw.example.lhr.life\n', { status: 200 });
+      },
+    }),
+    'https://from-raw.example.lhr.life',
   );
 
   resetBalanceDiscovery();
@@ -342,25 +377,45 @@ test('discoverBalanceApiUrl caches https URL and falls back on bad/empty', async
   );
 });
 
-test('wallet: network error rediscovers once and retries balance', async (t) => {
+test('wallet: 502 rediscovers and retries with pause up to 2 times', async (t) => {
   resetBalanceDiscovery();
+  const prevPause = balanceRetry.pauseMs;
+  const prevLimit = balanceRetry.limit;
+  balanceRetry.pauseMs = 0;
+  balanceRetry.limit = 2;
+
   let balanceCalls = 0;
+  let contentsCalls = 0;
   t.mock.method(globalThis, 'fetch', async (url) => {
     const href = String(url);
-    if (href.includes('raw.githubusercontent.com')) {
-      return new Response('https://fresh.example.lhr.life\n', { status: 200 });
+    if (href.includes('api.github.com')) {
+      contentsCalls += 1;
+      const host = balanceCalls < 2 ? 'https://stale.example.lhr.life' : 'https://fresh.example.lhr.life';
+      return Response.json({
+        encoding: 'base64',
+        content: Buffer.from(`${host}\n`).toString('base64'),
+      });
     }
     if (href.includes('/balance')) {
       balanceCalls += 1;
-      if (balanceCalls === 1) throw new Error('tunnel down');
+      if (balanceCalls < 3) return new Response('bad gateway', { status: 502 });
       assert.match(href, /^https:\/\/fresh\.example\.lhr\.life\/balance\?tg_id=7$/);
       return Response.json({ balance: 42 });
     }
     assert.fail(href);
   });
-  const wallet = new Wallet(7, 'init');
-  assert.ok(await wallet.loadBalance());
-  assert.equal(wallet.coins, 42);
-  assert.equal(balanceCalls, 2);
-  assert.equal(wallet.baseUrl, 'https://fresh.example.lhr.life');
+
+  try {
+    const wallet = new Wallet(7, 'init');
+    assert.ok(await wallet.loadBalance());
+    assert.equal(wallet.coins, 42);
+    assert.equal(balanceCalls, 3);
+    assert.ok(contentsCalls >= 2);
+    assert.equal(wallet.baseUrl, 'https://fresh.example.lhr.life');
+    // Successful response caches for the session.
+    assert.equal(await discoverBalanceApiUrl({ fetchImpl: async () => assert.fail('cached') }), 'https://fresh.example.lhr.life');
+  } finally {
+    balanceRetry.pauseMs = prevPause;
+    balanceRetry.limit = prevLimit;
+  }
 });

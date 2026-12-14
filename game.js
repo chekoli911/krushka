@@ -1,8 +1,8 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=61';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=62';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=61';
-import { logo } from './sprites.mjs?v=61';
-import { Wallet, telegramUserId } from './wallet.mjs?v=61';
+import { View } from './view.mjs?v=62';
+import { logo } from './sprites.mjs?v=62';
+import { Wallet, telegramUserId } from './wallet.mjs?v=62';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -417,8 +417,10 @@ tg?.expand();
 if (tg?.isVersionAtLeast?.('7.7')) tg.disableVerticalSwipes?.();
 if (wallet.userId) {
   refresh();
+  // While balance is missing show «—» and keep probing; also refresh when idle.
   setInterval(() => {
-    if (!busy && !run && !document.hidden) refresh();
-  }, 5000);
+    if (document.hidden || loading) return;
+    if (!loaded || (!busy && !run)) refresh();
+  }, 30_000);
 }
 requestAnimationFrame(frame);

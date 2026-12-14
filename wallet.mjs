@@ -15,19 +15,26 @@ export function telegramUserId(app) {
 }
 
 /**
- * Fallback base URL of the Arena-Collection balance API (no trailing slash).
- * Live tunnel host is also published at BALANCE_API_URL_DISCOVERY and may change.
+ * Last-resort fallback base URL (no trailing slash).
+ * Live host is published via GitHub Contents API / raw txt and may change often.
  * See docs/balance-api.md.
  */
 export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life';
 
-/** Plain-text HTTPS URL of the current tunnel; raw.githubusercontent.com sends ACAO *. */
+/** Primary discovery: GitHub Contents API (JSON + base64), short CDN cache. */
+export const BALANCE_API_URL_CONTENTS =
+  'https://api.github.com/repos/chekoli911/game-discountsArenaSALE/contents/mobi/krushka_balance_api_url.txt';
+
+/** Secondary discovery: raw.githubusercontent.com (ACAO *). */
 export const BALANCE_API_URL_DISCOVERY =
   'https://raw.githubusercontent.com/chekoli911/game-discountsArenaSALE/main/mobi/krushka_balance_api_url.txt';
 
 const DISCOVER_TIMEOUT_MS = 3000;
+const BALANCE_TIMEOUT_MS = 5000;
+/** Retry knobs (mutable object so tests can set pauseMs = 0). */
+export const balanceRetry = { pauseMs: 1500, limit: 2 };
 
-/** Session cache: null = not resolved yet; string = last good/fallback base. */
+/** Session cache: set only after a successful balance response. */
 let cachedBalanceUrl = null;
 let discoverInFlight = null;
 
@@ -49,37 +56,100 @@ export function resetBalanceDiscovery() {
   discoverInFlight = null;
 }
 
+export function cacheBalanceApiUrl(url) {
+  const valid = normalizeBalanceUrl(url);
+  if (valid) cachedBalanceUrl = valid;
+  return cachedBalanceUrl;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function decodeGithubContents(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  if (payload.encoding === 'base64' && typeof payload.content === 'string') {
+    try {
+      const binary = atob(payload.content.replace(/\s/g, ''));
+      return binary.trim().split(/\s+/)[0] || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function fetchWithTimeout(fetchImpl, url, options, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetchImpl(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readDiscoveredUrl(fetchImpl) {
+  // 1) GitHub Contents API — fresher than long-lived raw CDN edges.
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      `${BALANCE_API_URL_CONTENTS}?ref=main&_=${Date.now()}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      },
+      DISCOVER_TIMEOUT_MS,
+    );
+    if (response.ok) {
+      const text = decodeGithubContents(await response.json());
+      const valid = normalizeBalanceUrl(text);
+      if (valid) return valid;
+    }
+  } catch {
+    /* fall through to raw */
+  }
+
+  // 2) raw.githubusercontent.com
+  try {
+    const response = await fetchWithTimeout(
+      fetchImpl,
+      `${BALANCE_API_URL_DISCOVERY}?t=${Date.now()}`,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { Accept: 'text/plain' },
+      },
+      DISCOVER_TIMEOUT_MS,
+    );
+    if (response.ok) {
+      const text = (await response.text()).trim().split(/\s+/)[0] || '';
+      const valid = normalizeBalanceUrl(text);
+      if (valid) return valid;
+    }
+  } catch {
+    /* fall through to constant */
+  }
+
+  // 3) Hardcoded fallback
+  return normalizeBalanceUrl(BALANCE_API_URL) || '';
+}
+
+/**
+ * Resolve the balance API base URL.
+ * Uses session cache only when a prior balance call succeeded (unless force).
+ */
 export async function discoverBalanceApiUrl({ force = false, fetchImpl = fetch } = {}) {
-  const fallback = normalizeBalanceUrl(BALANCE_API_URL) || '';
   if (!force && cachedBalanceUrl != null) return cachedBalanceUrl;
   if (!force && discoverInFlight) return discoverInFlight;
 
-  discoverInFlight = (async () => {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), DISCOVER_TIMEOUT_MS);
-      let text = '';
-      try {
-        const response = await fetchImpl(`${BALANCE_API_URL_DISCOVERY}?t=${Date.now()}`, {
-          method: 'GET',
-          cache: 'no-store',
-          signal: ctrl.signal,
-          headers: { Accept: 'text/plain' },
-        });
-        if (response.ok) text = (await response.text()).trim().split(/\s+/)[0] || '';
-      } finally {
-        clearTimeout(timer);
-      }
-      cachedBalanceUrl = normalizeBalanceUrl(text) || fallback;
-      return cachedBalanceUrl;
-    } catch {
-      cachedBalanceUrl = fallback;
-      return cachedBalanceUrl;
-    } finally {
-      discoverInFlight = null;
-    }
-  })();
-
+  discoverInFlight = (async () => readDiscoveredUrl(fetchImpl))().finally(() => {
+    discoverInFlight = null;
+  });
   return discoverInFlight;
 }
 
@@ -116,78 +186,104 @@ export class Wallet {
     };
   }
 
-  async loadBalance() {
-    if (!this.userId) return false;
-    await this.resolveBase();
-    if (!this.baseUrl) return false;
-
-    const once = async () => {
-      const url = new URL(this.endpoint('balance'));
-      url.searchParams.set('tg_id', String(this.userId));
-      const response = await fetch(url, {
+  async requestBalanceOnce() {
+    const url = new URL(this.endpoint('balance'));
+    url.searchParams.set('tg_id', String(this.userId));
+    const response = await fetchWithTimeout(
+      fetch,
+      url,
+      {
         method: 'GET',
         cache: 'no-store',
         headers: this.headers(),
-      });
-      if (!response.ok) return false;
-      const data = await response.json();
-      const coins = Number(data?.balance);
-      if (!Number.isSafeInteger(coins) || coins < 0) return false;
-      this.coins = coins;
-      return true;
-    };
-
-    try {
-      return await once();
-    } catch {
-      if (this.fixedBase) return false;
-      // Tunnel host may have rotated — refresh discovery once and retry.
-      await this.resolveBase({ force: true });
-      if (!this.baseUrl) return false;
-      try {
-        return await once();
-      } catch {
-        return false;
-      }
+      },
+      BALANCE_TIMEOUT_MS,
+    );
+    if (!response.ok) {
+      const err = new Error(`balance_http_${response.status}`);
+      err.status = response.status;
+      // Network-style and gateway failures (and any !ok) trigger rediscovery retries.
+      err.retryable = true;
+      throw err;
     }
+    const data = await response.json();
+    const coins = Number(data?.balance);
+    if (!Number.isSafeInteger(coins) || coins < 0) {
+      const err = new Error('balance_bad_payload');
+      err.retryable = true;
+      throw err;
+    }
+    this.coins = coins;
+    if (!this.fixedBase) cacheBalanceApiUrl(this.baseUrl);
+    return true;
   }
 
-  // Optional write path on the same host (see docs/balance-api.md).
-  async mutate(path, amount) {
-    if (!this.userId || !Number.isSafeInteger(amount) || amount <= 0) return false;
-    await this.resolveBase();
-    if (!this.endpoint(path)) return false;
+  async loadBalance() {
+    if (!this.userId) return false;
 
-    const once = async () => {
-      const response = await fetch(this.endpoint(path), {
-        method: 'POST',
-        cache: 'no-store',
-        headers: {
-          ...this.headers(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ tg_id: this.userId, amount }),
-      });
-      if (!response.ok) return false;
-      const data = await response.json();
-      const coins = Number(data?.balance);
-      if (!Number.isSafeInteger(coins) || coins < 0) return false;
-      this.coins = coins;
-      return true;
-    };
-
-    try {
-      return await once();
-    } catch {
-      if (this.fixedBase) return false;
-      await this.resolveBase({ force: true });
-      if (!this.endpoint(path)) return false;
+    const attempts = 1 + (this.fixedBase ? 0 : balanceRetry.limit);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (attempt > 0) {
+        await sleep(balanceRetry.pauseMs);
+        await this.resolveBase({ force: true });
+      } else {
+        await this.resolveBase({ force: false });
+      }
+      if (!this.baseUrl) continue;
       try {
-        return await once();
-      } catch {
-        return false;
+        return await this.requestBalanceOnce();
+      } catch (err) {
+        if (this.fixedBase) return false;
+        if (attempt === attempts - 1) return false;
+        // Network / timeout / 502-style failures → rediscover + retry.
+        if (err && err.retryable === false) return false;
       }
     }
+    return false;
+  }
+
+  async mutate(path, amount) {
+    if (!this.userId || !Number.isSafeInteger(amount) || amount <= 0) return false;
+
+    const attempts = 1 + (this.fixedBase ? 0 : balanceRetry.limit);
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (attempt > 0) {
+        await sleep(balanceRetry.pauseMs);
+        await this.resolveBase({ force: true });
+      } else {
+        await this.resolveBase({ force: false });
+      }
+      if (!this.endpoint(path)) continue;
+      try {
+        const response = await fetchWithTimeout(
+          fetch,
+          this.endpoint(path),
+          {
+            method: 'POST',
+            cache: 'no-store',
+            headers: {
+              ...this.headers(),
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ tg_id: this.userId, amount }),
+          },
+          BALANCE_TIMEOUT_MS,
+        );
+        if (!response.ok) {
+          if (this.fixedBase || attempt === attempts - 1) return false;
+          continue;
+        }
+        const data = await response.json();
+        const coins = Number(data?.balance);
+        if (!Number.isSafeInteger(coins) || coins < 0) return false;
+        this.coins = coins;
+        if (!this.fixedBase) cacheBalanceApiUrl(this.baseUrl);
+        return true;
+      } catch {
+        if (this.fixedBase || attempt === attempts - 1) return false;
+      }
+    }
+    return false;
   }
 
   async spendCoins(amount) {

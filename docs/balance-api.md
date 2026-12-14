@@ -7,20 +7,24 @@
 В `wallet.mjs`:
 
 ```js
-export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life'; // fallback
+export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life'; // последний fallback
 ```
 
 Без trailing slash. Пустая строка → UI показывает «—», демо работает, игра не падает.
 
-**Автообнаружение:** перед запросом баланса клиент читает
+**Автообнаружение (порядок):**
 
-`https://raw.githubusercontent.com/chekoli911/game-discountsArenaSALE/main/mobi/krushka_balance_api_url.txt`
+1. GitHub Contents API  
+   `https://api.github.com/repos/chekoli911/game-discountsArenaSALE/contents/mobi/krushka_balance_api_url.txt`  
+   (`cache: no-store`, JSON → `content` base64 → `atob`, trim, валидный `https://…` без `/`).
+2. `raw.githubusercontent.com/.../krushka_balance_api_url.txt?t=…` (таймаут ~3 с).
+3. Константа `BALANCE_API_URL`.
 
-(с `?t=` cache-bust, таймаут ~3 с, кэш на сессию). В файле — один `https://…` URL без хвостового `/`. При ошибке discovery → fallback `BALANCE_API_URL`. При сетевой ошибке запроса баланса discovery сбрасывается один раз и запрос повторяется.
+Успешный ответ баланса **кэширует** URL на сессию. При сбое баланса (сеть, таймаут, `!ok` вроде 502/503/504) клиент **игнорирует кэш**, перечитывает discovery и повторяет до 2 раз с паузой ~1.5 с. Пока баланс не получен, UI показывает «—» и повторяет в фоне каждые ~30 с.
 
-`raw.githubusercontent.com` отдаёт `Access-Control-Allow-Origin: *`; в игре нет CSP, блокирующего `connect-src` на этот хост.
+`api.github.com` и `raw.githubusercontent.com` отдают `Access-Control-Allow-Origin: *`; в игре нет CSP, блокирующего `connect-src`.
 
-Публичный HTTPS через **localhost.run** (`keep_balance_tunnel.py` в Arena-Collection). После reconnect туннеля обновите txt в `game-discountsArenaSALE` (и при желании fallback в `wallet.mjs`).
+Публичный HTTPS через **localhost.run** (`keep_balance_tunnel.py` в Arena-Collection). После reconnect обновите `mobi/krushka_balance_api_url.txt` в `game-discountsArenaSALE`.
 
 ## Эндпоинты
 
