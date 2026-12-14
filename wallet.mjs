@@ -21,7 +21,7 @@ export function telegramUserId(app) {
  * Leave empty to keep the UI on «—» without crashing (demo/guest still works).
  * See docs/balance-api.md.
  */
-export let BALANCE_API_URL = '';
+export let BALANCE_API_URL = 'https://3c58a533f6c459.app.lhr.life';
 
 function normalizeBase(url) {
   return String(url || '').trim().replace(/\/+$/, '');
