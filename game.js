@@ -1,8 +1,8 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=64';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS, controlHint } from './run.mjs?v=65';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=64';
-import { logo } from './sprites.mjs?v=64';
-import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=64';
+import { View } from './view.mjs?v=65';
+import { logo } from './sprites.mjs?v=65';
+import { Wallet, resetBalanceDiscovery } from './wallet.mjs?v=65';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -261,24 +261,7 @@ function hud() {
     const spent = String(run.heartSpent(i));
     if (el.style.getPropertyValue('--spent') !== spent) el.style.setProperty('--spent', spent);
   });
-  if (run.damage?.type === 'pit') {
-    setText('instruction', run.damage.fall < 1 ? 'Падение! −1 жизнь' : 'Удар! −1 жизнь');
-    return;
-  }
-  if (run.showcase) {
-    setText('instruction', 'Коснись экрана для выхода');
-    return;
-  }
-  if (run.damage) {
-    setText('instruction', 'В огне! −1 жизнь');
-    return;
-  }
-  if (run.player.jumpCharging || run.player.doubleJumpCharging) {
-    setText('instruction', 'Отпусти для прыжка');
-    return;
-  }
-  // Hold/jump tip only on the first level — later levels stay clear.
-  setText('instruction', run.currentLevel === 0 ? 'Нажми или удерживай для прыжка' : '');
+  setText('instruction', controlHint(run));
 }
 function press(id) {
   if (!active || !run.canControl || held !== null) return;

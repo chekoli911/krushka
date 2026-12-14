@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Clock, Run } from '../run.mjs';
+import { Clock, Run, controlHint } from '../run.mjs';
 import { CONFIG, LEVELS } from '../model.mjs';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from '../rewards.mjs';
 import {
@@ -36,6 +36,24 @@ test('60, 90, 120 and 144 Hz produce the same charge, jump and distance', () => 
   assert.ok(Math.abs(baseline[0] - 0.6) < 0.00001);
   assert.ok(baseline[2] < CONFIG.GROUND_Y);
   for (const hz of [90, 120, 144]) assert.deepEqual(simulate(hz), baseline);
+});
+
+test('controlHint: jump hold/release tips only on level 1', () => {
+  const run = new Run(true);
+  assert.equal(controlHint(run), 'Нажми или удерживай для прыжка');
+  run.press(0);
+  assert.equal(run.player.jumpCharging, true);
+  assert.equal(controlHint(run), 'Отпусти для прыжка');
+  run.release(10);
+  run.level(1);
+  assert.equal(run.currentLevel, 1);
+  assert.equal(controlHint(run), '');
+  run.press(20);
+  assert.equal(run.player.jumpCharging, true);
+  assert.equal(controlHint(run), '');
+  run.level(0);
+  run.press(40);
+  assert.equal(controlHint(run), 'Отпусти для прыжка');
 });
 
 test('no jump after a cancelled hold; second jump has 20s cooldown', () => {

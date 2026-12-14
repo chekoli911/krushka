@@ -8,6 +8,19 @@ const SHATTER_TICKS = 42;
 const BURN_TICKS = 90;
 export const DOUBLE_JUMP_MS = 20_000;
 
+/** Live HUD tip under the playfield. Jump hold/release coaching only on level 1. */
+export function controlHint(run) {
+  if (!run) return '';
+  if (run.damage?.type === 'pit') return run.damage.fall < 1 ? 'Падение! −1 жизнь' : 'Удар! −1 жизнь';
+  if (run.showcase) return 'Коснись экрана для выхода';
+  if (run.damage) return 'В огне! −1 жизнь';
+  const teach = run.currentLevel === 0;
+  if (run.player?.jumpCharging || run.player?.doubleJumpCharging) {
+    return teach ? 'Отпусти для прыжка' : '';
+  }
+  return teach ? 'Нажми или удерживай для прыжка' : '';
+}
+
 // One simulation clock drives the sprite, heart mask and delayed game-over.
 class Damage {
   constructor(obstacle) {
