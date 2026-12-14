@@ -1,8 +1,8 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=59';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=60';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=59';
-import { logo } from './sprites.mjs?v=59';
-import { Wallet, telegramUserId } from './wallet.mjs?v=59';
+import { View } from './view.mjs?v=60';
+import { logo } from './sprites.mjs?v=60';
+import { Wallet, telegramUserId } from './wallet.mjs?v=60';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -223,8 +223,16 @@ function hud() {
     setText('instruction', 'Коснись экрана для выхода');
     return;
   }
-  const hint = run.damage ? 'В огне! −1 жизнь' : 'Нажми или удерживай для прыжка';
-  setText('instruction', run.player.jumpCharging || run.player.doubleJumpCharging ? 'Отпусти для прыжка' : hint);
+  if (run.damage) {
+    setText('instruction', 'В огне! −1 жизнь');
+    return;
+  }
+  if (run.player.jumpCharging || run.player.doubleJumpCharging) {
+    setText('instruction', 'Отпусти для прыжка');
+    return;
+  }
+  // Hold/jump tip only on the first level — later levels stay clear.
+  setText('instruction', run.currentLevel === 0 ? 'Нажми или удерживай для прыжка' : '');
 }
 function press(id) {
   if (!active || !run.canControl || held !== null) return;

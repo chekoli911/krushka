@@ -27,7 +27,7 @@ test('60, 90, 120 and 144 Hz produce the same charge, jump and distance', () => 
   for (const hz of [90, 120, 144]) assert.deepEqual(simulate(hz), baseline);
 });
 
-test('no jump after a cancelled hold; second jump has 45s cooldown', () => {
+test('no jump after a cancelled hold; second jump has 20s cooldown', () => {
   const run = new Run();
   assert.equal(run.doubleJumpRemaining(0), 0);
   run.press(0);
@@ -39,18 +39,18 @@ test('no jump after a cancelled hold; second jump has 45s cooldown', () => {
   run.step();
   run.press(30);
   assert.equal(run.release(40), 'double');
-  assert.equal(run.cooldown, 45040);
-  assert.equal(run.doubleJumpRemaining(40), 45000);
+  assert.equal(run.cooldown, 20040);
+  assert.equal(run.doubleJumpRemaining(40), 20000);
   run.level(1);
   run.press(500);
   run.release(510);
   run.press(520);
   assert.equal(run.release(530), undefined);
-  assert.equal(run.doubleJumpRemaining(22540), 22500);
-  assert.equal(run.doubleJumpRemaining(45039), 1);
-  assert.equal(run.doubleJumpRemaining(45040), 0);
-  run.press(45040);
-  assert.equal(run.release(45045), 'double');
+  assert.equal(run.doubleJumpRemaining(10040), 10000);
+  assert.equal(run.doubleJumpRemaining(20039), 1);
+  assert.equal(run.doubleJumpRemaining(20040), 0);
+  run.press(20040);
+  assert.equal(run.release(20045), 'double');
 });
 
 function collide(run, type) {
@@ -142,7 +142,7 @@ test('fire keeps moving obstacles and allows charged jumps without resetting the
   assert.equal(run.damage, null);
   assert.equal(run.player, player);
   assert.equal(player.onGround, false);
-  assert.equal(run.doubleJumpRemaining(1500), 44500);
+  assert.equal(run.doubleJumpRemaining(1500), 19500);
 });
 
 test('a finish-line collision cannot skip the animation or grant a win on the final life', () => {

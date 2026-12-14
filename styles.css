@@ -254,10 +254,21 @@ h1::after {
   color: #8a6399;
 }
 #hud header {
-  padding: 4px 5px 6px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 4px 8px 6px;
   border-radius: 12px;
   background: #15102acd;
+  gap: 4px;
+}
+#hudTop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
 }
 #hearts {
   gap: 1px;
@@ -316,14 +327,16 @@ h1::after {
   font-size: clamp(12px, 3.4cqw, 16px);
   text-shadow: 1px 2px #16122b;
   pointer-events: none;
-  /* Soft backdrop so text stays readable without eating the scene */
-  padding: 4px 8px 6px;
+  padding: 2px 8px 4px;
   border-radius: 10px;
   background: linear-gradient(#15102acc, #15102a88);
 }
+#instruction:empty {
+  display: none;
+}
 #control .bar {
-  height: 13px;
-  margin: 5px 0;
+  height: 11px;
+  margin: 3px 0;
 }
 #power {
   background: #4ae6e4;
@@ -333,14 +346,16 @@ h1::after {
   grid-template-columns: auto 1fr 3.3em;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  min-width: 0;
   color: #e3d6ff;
-  font-size: clamp(12px, 3.4cqw, 14px);
+  font-size: clamp(11px, 3.2cqw, 13px);
   white-space: nowrap;
 }
 #jumpMeter .bar {
   position: relative;
   margin: 0;
-  height: 12px;
+  height: 10px;
   background: #3b3258;
 }
 #jumpEnergy {
@@ -541,7 +556,10 @@ h2 {
     margin-top: clamp(4px, 1.2cqh, 10px);
   }
   #hud header {
-    padding: 2px 4px 4px 8px;
+    padding: 2px 6px 4px;
+    gap: 3px;
+  }
+  #hudTop {
     gap: 8px;
   }
   #hearts svg {
@@ -551,7 +569,7 @@ h2 {
   #control {
     bottom: 4px;
     width: min(92cqw, 520px);
-    padding: 2px 6px 4px;
+    padding: 2px 6px 3px;
     font-size: clamp(11px, 2.8cqh, 14px);
   }
   #control .bar {
@@ -560,10 +578,10 @@ h2 {
   }
   #jumpMeter {
     gap: 6px;
-    font-size: clamp(11px, 2.6cqh, 13px);
+    font-size: clamp(10px, 2.5cqh, 12px);
   }
   #jumpMeter .bar {
-    height: 9px;
+    height: 8px;
   }
   #instruction {
     display: block;
@@ -648,7 +666,10 @@ h2 {
   }
   #jumpMeter .jump-label::after {
     content: attr(data-short);
-    font-size: clamp(11px, 2.6cqh, 13px);
+    font-size: clamp(10px, 2.5cqh, 12px);
+  }
+  #hud header {
+    width: min(100% - 16px, 720px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

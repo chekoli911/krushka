@@ -46,8 +46,8 @@ export class View {
     const topChrome = hudHeader && !this.hud.hidden ? hudHeader.getBoundingClientRect().bottom - safe.top + 10 : 78;
     const bottomChrome =
       control && !this.hud.hidden
-        ? Math.max(72, safe.bottom - control.getBoundingClientRect().top + 8)
-        : Math.max(68, safe.height * 0.16);
+        ? Math.max(40, safe.bottom - control.getBoundingClientRect().top + 8)
+        : Math.max(48, safe.height * 0.12);
     const floor = run
       ? safe.bottom - bottomChrome
       : wide

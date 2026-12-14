@@ -31,9 +31,9 @@
   <link rel="icon" type="image/png" sizes="16x16" href="./assets/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png">
 
-  <link rel="stylesheet" href="./styles.css?v=59">
+  <link rel="stylesheet" href="./styles.css?v=60">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script type="module" src="./game.js?v=59"></script>
+  <script type="module" src="./game.js?v=60"></script>
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -80,21 +80,19 @@
       </section>
       <section id="hud" hidden>
         <header>
-          <div id="hearts" role="img" aria-label="Жизни">
-            <span><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></span>
-            <span><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></span>
-            <span><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></span>
+          <div id="hudTop">
+            <div id="hearts" role="img" aria-label="Жизни">
+              <span><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></span>
+              <span><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></span>
+              <span><svg><use href="#heart"/></svg><svg><use href="#heart"/></svg></span>
+            </div>
+            <div id="route">
+              <span id="level"></span>
+              <div class="bar"><i id="progress"></i></div>
+              <span id="score"></span>
+            </div>
+            <button class="icon" id="pauseBtn" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
           </div>
-          <div id="route">
-            <span id="level"></span>
-            <div class="bar"><i id="progress"></i></div>
-            <span id="score"></span>
-          </div>
-          <button class="icon" id="pauseBtn" aria-label="Пауза"><svg><use href="#pause"/></svg></button>
-        </header>
-        <div id="control">
-          <span id="instruction"></span>
-          <div class="bar"><i id="power"></i></div>
           <div id="jumpMeter">
             <span class="jump-label" data-short="2× прыжок">Двойной прыжок</span>
             <div class="bar" role="progressbar" aria-label="Заряд двойного прыжка" aria-valuenow="100">
@@ -102,6 +100,10 @@
             </div>
             <span id="cooldown"></span>
           </div>
+        </header>
+        <div id="control">
+          <span id="instruction"></span>
+          <div class="bar"><i id="power"></i></div>
           <small id="showcaseTip" hidden>Автопоказ · без списаний и призов</small>
         </div>
       </section>

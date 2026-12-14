@@ -6,7 +6,7 @@ const DISTANCE_PER_POINT = 10;
 const FALL_TICKS = 36;
 const SHATTER_TICKS = 42;
 const BURN_TICKS = 90;
-export const DOUBLE_JUMP_MS = 45_000;
+export const DOUBLE_JUMP_MS = 20_000;
 
 // One simulation clock drives the sprite, heart mask and delayed game-over.
 class Damage {
