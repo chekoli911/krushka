@@ -7,7 +7,7 @@
 В `wallet.mjs`:
 
 ```js
-export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life'; // последний fallback
+export let BALANCE_API_URL = 'https://cab2db36152cb8.app.lhr.life'; // последний резерв; discovery важнее
 ```
 
 Без trailing slash. Пустая строка → UI показывает «—», демо работает, игра не падает.
@@ -16,9 +16,9 @@ export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life'; // посл�
 
 1. GitHub Contents API  
    `https://api.github.com/repos/chekoli911/game-discountsArenaSALE/contents/mobi/krushka_balance_api_url.txt`  
-   (`cache: no-store`, JSON → `content` base64 → `atob`, trim, валидный `https://…` без `/`).
-2. `raw.githubusercontent.com/.../krushka_balance_api_url.txt?t=…` (таймаут ~3 с).
-3. Константа `BALANCE_API_URL`.
+   (`cache: no-store`, JSON → `content` base64 → `atob`, trim, валидный `https://…` без `/`, таймаут ≥5 с).
+2. `raw.githubusercontent.com/.../krushka_balance_api_url.txt?t=…` (таймаут ≥5 с).
+3. Константа `BALANCE_API_URL` (только резерв).
 
 Успешный ответ баланса **кэширует** URL на сессию. При сбое баланса (сеть, таймаут, `!ok` вроде 502/503/504) клиент **игнорирует кэш**, перечитывает discovery и повторяет до 2 раз с паузой ~1.5 с. Пока баланс не получен, UI показывает «—» и повторяет в фоне каждые ~30 с.
 

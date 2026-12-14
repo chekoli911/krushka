@@ -1,8 +1,8 @@
-import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=62';
+import { Clock, Run, LEVEL_GOALS, DOUBLE_JUMP_MS } from './run.mjs?v=63';
 import { LEVELS } from './model.mjs';
-import { View } from './view.mjs?v=62';
-import { logo } from './sprites.mjs?v=62';
-import { Wallet, telegramUserId } from './wallet.mjs?v=62';
+import { View } from './view.mjs?v=63';
+import { logo } from './sprites.mjs?v=63';
+import { Wallet, telegramUserId } from './wallet.mjs?v=63';
 import { POINTS_MANAGER as points, WHEEL_CONFIG as wheel } from './rewards.mjs';
 
 const $ = (id) => document.getElementById(id);

@@ -19,7 +19,7 @@ export function telegramUserId(app) {
  * Live host is published via GitHub Contents API / raw txt and may change often.
  * See docs/balance-api.md.
  */
-export let BALANCE_API_URL = 'https://7001ebbe0238d2.app.lhr.life';
+export let BALANCE_API_URL = 'https://cab2db36152cb8.app.lhr.life';
 
 /** Primary discovery: GitHub Contents API (JSON + base64), short CDN cache. */
 export const BALANCE_API_URL_CONTENTS =
@@ -29,8 +29,8 @@ export const BALANCE_API_URL_CONTENTS =
 export const BALANCE_API_URL_DISCOVERY =
   'https://raw.githubusercontent.com/chekoli911/game-discountsArenaSALE/main/mobi/krushka_balance_api_url.txt';
 
-const DISCOVER_TIMEOUT_MS = 3000;
-const BALANCE_TIMEOUT_MS = 5000;
+const DISCOVER_TIMEOUT_MS = 5000;
+const BALANCE_TIMEOUT_MS = 8000;
 /** Retry knobs (mutable object so tests can set pauseMs = 0). */
 export const balanceRetry = { pauseMs: 1500, limit: 2 };
 
